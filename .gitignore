@@ -41,3 +41,7 @@ site/data/
 
 # 고용 거점 원자료는 비공개 엔진 저장소에만(employer.yml)
 data/employer/
+
+# 엔진 검증 기록(가중치·판정 기준 포함) — 비공개 노하우, 공개 저장소 금지 (2026-11-29)
+data/leakfree.json
+data/robust.json
