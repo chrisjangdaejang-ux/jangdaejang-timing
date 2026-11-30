@@ -45,3 +45,9 @@ data/employer/
 # 엔진 검증 기록(가중치·판정 기준 포함) — 비공개 노하우, 공개 저장소 금지 (2026-11-29)
 data/leakfree.json
 data/robust.json
+
+# 비공개 — 공개 저장소에 올리지 않음(C-3 #3, 2026-11-30 대표 승인): 지번 좌표 캐시·검증 판정·가중치 기록
+data/coords.json
+data/leakfree.json
+data/robust.json
+data/redev_rights_date.json
