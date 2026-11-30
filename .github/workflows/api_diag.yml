@@ -35,7 +35,19 @@ jobs:
               f = lambda tag: (re.search(f'<{tag}>([^<]*)</{tag}>', txt) or [None, ''])[1]
               txt2 = txt.replace(K, '***')
               print(f'{scheme:5} {path.split("/")[0]:28} {g} {ym} rows={rows:<4} HTTP={st} code={f("resultCode") or f("returnReasonCode")} msg={(f("resultMsg") or f("returnAuthMsg"))[:40]} total={f("totalCount")} {time.time()-t0:.1f}s' + ('' if f('resultCode') else f' body={txt2[:120]!r}'))
-          for name, p in T:
+          import concurrent.futures as cf, collections
+          def code_of(g, ym):
+              q = urllib.parse.urlencode({'serviceKey': K, 'LAWD_CD': g, 'DEAL_YMD': ym, 'pageNo': 1, 'numOfRows': 1000}, safe='%')
+              try:
+                  txt = urllib.request.urlopen(f'https://{B}{T[0][1]}?{q}', timeout=30).read().decode('utf-8','replace')
+                  return (re.search('<resultCode>([^<]*)<', txt) or [None,'?'])[1]
+              except Exception as e: return type(e).__name__
+          G = ['11110','11140','11170','11200','11215','11230','11260','11290','11305','11320','11350','11380','11410','11440','11470','11500','11530','11545','11560','11590','11620','11650','11680','11710','11740']
+          for w in (1, 4, 8, 16):
+              t0 = time.time()
+              with cf.ThreadPoolExecutor(w) as ex: res = list(ex.map(lambda g: code_of(g, '202611'), G))
+              print(f'동시 {w:>2}개 · {len(G)}건 → 결과 코드 {dict(collections.Counter(res))} · {time.time()-t0:.1f}s')
+          for name, p in T[:1]:
               print('==', name)
               for ym in ('202611', '202610', '202601'):
                   call('https', p, '11680', ym, 10)
