@@ -1,0 +1,44 @@
+# 국토부 실거래 API 장애 진단 (2026-11-30, P0 모닝 브리핑 품질) — 수동 실행
+# 인증키는 출력하지 않음. 응답 상태·결과 코드·메시지·건수·걸린 시간만 기록(공개 로그).
+name: 실거래 API 진단
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 엔드포인트별 응답 확인
+        env:
+          K: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, re, time, urllib.request, urllib.parse
+          K = os.environ['K'].strip()
+          B = 'apis.data.go.kr/1613000/'
+          T = [('아파트 매매(상세)', 'RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev'),
+               ('아파트 매매(기본)', 'RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade'),
+               ('아파트 전월세', 'RTMSDataSvcAptRent/getRTMSDataSvcAptRent'),
+               ('연립다세대 매매', 'RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade'),
+               ('오피스텔 매매', 'RTMSDataSvcOffiTrade/getRTMSDataSvcOffiTrade')]
+          def call(scheme, path, g, ym, rows):
+              q = urllib.parse.urlencode({'serviceKey': K, 'LAWD_CD': g, 'DEAL_YMD': ym, 'pageNo': 1, 'numOfRows': rows}, safe='%')
+              t0 = time.time()
+              try:
+                  r = urllib.request.urlopen(f'{scheme}://{B}{path}?{q}', timeout=30); st = r.status; txt = r.read().decode('utf-8', 'replace')
+              except urllib.error.HTTPError as e:
+                  st = e.code; txt = e.read().decode('utf-8', 'replace')
+              except Exception as e:
+                  st = type(e).__name__; txt = ''
+              f = lambda tag: (re.search(f'<{tag}>([^<]*)</{tag}>', txt) or [None, ''])[1]
+              txt2 = txt.replace(K, '***')
+              print(f'{scheme:5} {path.split("/")[0]:28} {g} {ym} rows={rows:<4} HTTP={st} code={f("resultCode") or f("returnReasonCode")} msg={(f("resultMsg") or f("returnAuthMsg"))[:40]} total={f("totalCount")} {time.time()-t0:.1f}s' + ('' if f('resultCode') else f' body={txt2[:120]!r}'))
+          for name, p in T:
+              print('==', name)
+              for ym in ('202611', '202610', '202601'):
+                  call('https', p, '11680', ym, 10)
+              call('http', p, '11680', '202611', 10)
+              call('https', p, '11680', '202611', 1000)
+          PY
