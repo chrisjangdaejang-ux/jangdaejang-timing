@@ -39,7 +39,7 @@ jobs:
         if: always()
         run: |
           [ -d engine ] || exit 0
-          for f in rail.json supply.json station_xy.json supply_xy.json model.json model5.json model_region.json rebuild_zones.json; do [ -f data/$f ] && cp data/$f engine/data/ || true; done
+          for f in rail.json supply.json station_xy.json supply_xy.json model.json model5.json model_region.json rebuild_zones.json coords.json; do [ -f data/$f ] && cp data/$f engine/data/ || true; done
           mkdir -p engine/logs && cp /tmp/*.log engine/logs/ 2>/dev/null || true
           cd engine
           git config user.name "jangdaejang-bot"; git config user.email "actions@users.noreply.github.com"
@@ -52,7 +52,7 @@ jobs:
         run: |
           git config user.name "jangdaejang-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add data/coords.json data/collect_status.json
+          git add data/collect_status.json   # coords.json(지번 좌표)은 비공개 엔진에만 저장(C-3 #3)
           git add -A data/source_status 2>/dev/null || true   # 자료 원천 상태(감시가 모아 09:07 보고)
           git diff --cached --quiet || git commit -m "좌표 갱신 $(date -u +%F)"
           git pull --rebase -X theirs origin main || true

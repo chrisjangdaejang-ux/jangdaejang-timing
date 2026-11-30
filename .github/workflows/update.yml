@@ -237,6 +237,7 @@ jobs:
           git config user.name "jangdaejang-bot"
           git config user.email "actions@users.noreply.github.com"
           git add data
+          python scripts/public_allow.py . --unstage || { echo "공개 허용 목록 검사 실패 → 이번 커밋 중지"; git reset -q; }   # C-3(#3): 허용 목록 밖(비공개 자료·지번 등)은 공개 저장소에 올리지 않음
           git diff --cached --quiet || git commit -qm "수집 원자료 $(date -u +%F)"
           git pull -q --rebase -X theirs origin main || true
           git push -q || true
@@ -373,7 +374,7 @@ jobs:
         if: always()
         run: |
           [ -d engine ] || exit 0
-          for f in rail.json supply.json station_xy.json seoul_station_master.json supply_xy.json model.json model5.json model_region.json model_offi.json model_comm.json rebuild_zones.json bunyang_xy.json zone_poly.json villa_xy.json; do [ -f data/$f ] && cp data/$f engine/data/ || true; done
+          for f in rail.json supply.json station_xy.json seoul_station_master.json supply_xy.json model.json model5.json model_region.json model_offi.json model_comm.json rebuild_zones.json bunyang_xy.json zone_poly.json villa_xy.json coords.json; do [ -f data/$f ] && cp data/$f engine/data/ || true; done
           mkdir -p engine/logs && cp /tmp/*.log engine/logs/ 2>/dev/null || true
           cd engine
           git config user.name "jangdaejang-bot"; git config user.email "actions@users.noreply.github.com"
@@ -387,6 +388,7 @@ jobs:
           git config user.name "jangdaejang-bot"
           git config user.email "actions@users.noreply.github.com"
           git add data                     # 원자료·수집 기록만(site/data 는 공개 저장소로만 내보냄 — 이력 커지지 않게)
+          python scripts/public_allow.py . --unstage || { echo "공개 허용 목록 검사 실패 → 이번 커밋 중지"; git reset -q; }   # C-3(#3): 허용 목록 밖(비공개 자료·지번 등)은 공개 저장소에 올리지 않음
           git diff --cached --quiet || git commit -m "실거래 데이터 갱신 $(date -u +%F)"
           git pull --rebase -X theirs origin main || true
           git push
