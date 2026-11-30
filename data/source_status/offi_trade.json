@@ -1,1 +1,1 @@
-{"k":"offi_trade","status":"failed","reason":"resultCode ","at":"2026-11-30T06:00","wf":"실거래 수집 및 사이트 갱신","run":"46307627094","every_h":6,"label":"오피스텔 매매 실거래(국토부)","screens":"오피스텔 화면 시세","last_ok":"2026-11-27T07:11"}
+{"k":"offi_trade","status":"ok","reason":"","at":"2026-11-30T09:51","wf":"실거래 수집 및 사이트 갱신","run":"46327500963","every_h":6,"label":"오피스텔 매매 실거래(국토부)","screens":"오피스텔 화면 시세","calls":1647,"done":1646,"left":0,"last_ok":"2026-11-30T09:51"}
