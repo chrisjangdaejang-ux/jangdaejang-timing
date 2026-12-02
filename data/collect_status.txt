@@ -9,6 +9,6 @@
 2026-12-02 land_trade done=2389 left=8670 calls=2400 from=200811 target=200601 missing=8670 eta=2026-12-03
 2026-12-02 sh_trade done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-02
 2026-12-02 silv_trade done=1354 left=0 calls=1355 from=201901 target=201901 missing=0 eta=2026-12-02
-2026-12-02 indu_trade done=2338 left=813 calls=2339 from=202211 target=202207 missing=813 eta=2026-12-03
-2026-12-02 lh_notice done=145 left=None calls=6
+2026-12-02 indu_trade done=1581 left=0 calls=1582 from=202207 target=202207 missing=0 eta=2026-12-02
+2026-12-02 lh_notice done=146 left=None calls=16
 2026-12-02 hf_rate done=15 left=None calls=2
