@@ -374,7 +374,7 @@ jobs:
         if: always()
         run: |
           [ -d engine ] || exit 0
-          for f in rail.json supply.json station_xy.json seoul_station_master.json supply_xy.json model.json model5.json model_region.json model_offi.json model_comm.json rebuild_zones.json bunyang_xy.json zone_poly.json villa_xy.json coords.json; do [ -f data/$f ] && cp data/$f engine/data/ || true; done
+          for f in rail.json supply.json station_xy.json seoul_station_master.json supply_xy.json model.json model5.json model_region.json model_offi.json model_comm.json rebuild_zones.json bunyang_xy.json zone_poly.json villa_xy.json coords.json model3.json; do [ -f data/$f ] && cp data/$f engine/data/ || true; done
           mkdir -p engine/logs && cp /tmp/*.log engine/logs/ 2>/dev/null || true
           cd engine
           git config user.name "jangdaejang-bot"; git config user.email "actions@users.noreply.github.com"
