@@ -1,1 +1,1 @@
-{"k":"silv_trade","status":"failed","reason":"HTTPSConnectionPool(host='apis.data.go.kr', port=443): Max retries exceeded with url: /1613000/RTMSDataSvcSilvTrade/getR","at":"2026-12-03T10:01","wf":"실거래 수집 및 사이트 갱신","run":"47002601994","every_h":6,"label":"아파트 분양권·입주권 실거래(국토부)","screens":"재개발 구역 상세 입주권 거래","last_ok":"2026-12-03T01:11"}
+{"k":"silv_trade","status":"ok","reason":"","at":"2026-12-03T17:12","wf":"실거래 수집 및 사이트 갱신","run":"47059670028","every_h":6,"label":"아파트 분양권·입주권 실거래(국토부)","screens":"재개발 구역 상세 입주권 거래","calls":1,"done":0,"left":0,"last_ok":"2026-12-03T17:12"}

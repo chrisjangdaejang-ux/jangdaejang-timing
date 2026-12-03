@@ -1,1 +1,1 @@
-{"k":"nrg_trade","status":"failed","reason":"HTTPSConnectionPool(host='apis.data.go.kr', port=443): Max retries exceeded with url: /1613000/RTMSDataSvcNrgTrade/getRT","at":"2026-12-03T10:00","wf":"실거래 수집 및 사이트 갱신","run":"47002601994","every_h":6,"label":"상업업무용 매매 실거래(국토부)","screens":"상가·건물 탭 시세·최고가","last_ok":"2026-12-03T01:11"}
+{"k":"nrg_trade","status":"ok","reason":"","at":"2026-12-03T17:12","wf":"실거래 수집 및 사이트 갱신","run":"47059670028","every_h":6,"label":"상업업무용 매매 실거래(국토부)","screens":"상가·건물 탭 시세·최고가","calls":1,"done":0,"left":0,"last_ok":"2026-12-03T17:12"}
