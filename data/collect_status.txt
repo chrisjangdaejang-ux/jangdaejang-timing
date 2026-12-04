@@ -6,7 +6,7 @@
 2026-12-04 offi_rent done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-04
 2026-12-04 offi_trade done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-04
 2026-12-04 nrg_trade done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-04
-2026-12-04 land_trade done=1173 left=0 calls=1191 from=200601 target=200601 missing=0 eta=2026-12-04
+2026-12-04 land_trade done=0 left=0 calls=1 from=200601 target=200601 missing=0 eta=2026-12-04
 2026-12-04 sh_trade done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-04
 2026-12-04 silv_trade done=0 left=0 calls=1 from=201901 target=201901 missing=0 eta=2026-12-04
 2026-12-04 indu_trade done=768 left=0 calls=769 from=202207 target=202207 missing=0 eta=2026-12-04
