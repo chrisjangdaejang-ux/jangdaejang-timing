@@ -7,8 +7,8 @@
 2026-12-05 offi_trade done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-05
 2026-12-05 nrg_trade done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-05
 2026-12-05 land_trade done=0 left=0 calls=1 from=200601 target=200601 missing=0 eta=2026-12-05
-2026-12-05 sh_trade done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-05
-2026-12-05 silv_trade done=0 left=0 calls=1 from=201901 target=201901 missing=0 eta=2026-12-05
-2026-12-05 indu_trade done=768 left=0 calls=769 from=202207 target=202207 missing=0 eta=2026-12-05
+2026-12-05 sh_trade done=2399 left=12961 calls=2400 from=201004 target=200601 missing=12961 eta=2026-12-07
+2026-12-05 silv_trade done=2398 left=33186 calls=2400 from=201810 target=200706 missing=33186 eta=2026-12-09
+2026-12-05 indu_trade done=0 left=0 calls=1 from=202207 target=202207 missing=0 eta=2026-12-05
 2026-12-05 lh_notice done=153 left=None calls=4
 2026-12-05 hf_rate done=15 left=None calls=2
