@@ -1,1 +1,1 @@
-{"k":"pub_hug_jeonse_acc","status":"ok","reason":"","at":"2026-12-07T12:18","wf":"실거래 수집 및 사이트 갱신","run":"47737366155","every_h":168,"label":"HUG 전세금반환보증 사고 현황","screens":"전세 위험 상담(#193)","last_ok":"2026-12-07T12:18"}
+{"k":"pub_hug_jeonse_acc","status":"failed","reason":"0건 또는 실패(이전 값 유지, 로그 [pubstats])","at":"2026-12-07T13:06","wf":"kosis 추가 지표 (수동)","run":"47745033828","every_h":168,"label":"HUG 전세금반환보증 사고 현황","screens":"전세 위험 상담(#193)","last_ok":"2026-12-07T12:18"}

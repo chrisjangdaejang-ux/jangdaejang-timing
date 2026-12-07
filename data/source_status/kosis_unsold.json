@@ -1,1 +1,1 @@
-{"k":"kosis_unsold","status":"ok","reason":"","at":"2026-12-07T12:16","wf":"실거래 수집 및 사이트 갱신","run":"47737366155","every_h":24,"label":"KOSIS 시군구 미분양(국토부)","screens":"지도 지역 분석 미분양","last_ok":"2026-12-07T12:16"}
+{"k":"kosis_unsold","status":"ok","reason":"","at":"2026-12-07T13:06","wf":"kosis 추가 지표 (수동)","run":"47745033828","every_h":24,"label":"KOSIS 시군구 미분양(국토부)","screens":"지도 지역 분석 미분양","last_ok":"2026-12-07T13:06"}
