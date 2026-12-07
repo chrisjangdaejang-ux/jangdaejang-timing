@@ -10,5 +10,5 @@
 2026-12-07 sh_trade done=0 left=0 calls=1 from=200601 target=200601 missing=0 eta=2026-12-07
 2026-12-07 silv_trade done=2299 left=13963 calls=2300 from=201201 target=200706 missing=13963 eta=2026-12-09
 2026-12-07 indu_trade done=768 left=0 calls=769 from=202207 target=202207 missing=0 eta=2026-12-07
-2026-12-07 lh_notice done=149 left=None calls=20
+2026-12-07 lh_notice done=149 left=None calls=6
 2026-12-07 hf_rate done=15 left=None calls=2
