@@ -1,4 +1,4 @@
-2026-12-08 trade done=768 left=0 calls=768 from=200601 target=200601 missing=0 eta=2026-12-08
+2026-12-08 trade done=0 left=0 calls=0 from=200601 target=200601 missing=0 eta=2026-12-08
 2026-12-08 rent done=0 left=0 calls=0 from=201101 target=201101 missing=0 eta=2026-12-08
 2026-12-08 villa done=0 left=0 calls=0 from=201001 target=201001 missing=0 eta=2026-12-08
 2026-12-08 rh_rent done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-08
@@ -8,7 +8,7 @@
 2026-12-08 nrg_trade done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-08
 2026-12-08 land_trade done=0 left=0 calls=1 from=200601 target=200601 missing=0 eta=2026-12-08
 2026-12-08 sh_trade done=0 left=0 calls=1 from=200601 target=200601 missing=0 eta=2026-12-08
-2026-12-08 silv_trade done=2399 left=9933 calls=2400 from=201009 target=200706 missing=9933 eta=2026-12-10
+2026-12-08 silv_trade done=2399 left=7534 calls=2400 from=200912 target=200706 missing=7534 eta=2026-12-09
 2026-12-08 indu_trade done=768 left=0 calls=769 from=202207 target=202207 missing=0 eta=2026-12-08
 2026-12-08 lh_notice done=147 left=None calls=4
 2026-12-08 hf_rate done=15 left=None calls=2
