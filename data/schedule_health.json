@@ -161,7 +161,7 @@
    "seo": {"primary":"07:37","runs":{"schedule":4,"dispatch":1,"failed":0,"cancelled":0},"on_time":false,"status":"recovered","by":"manual","at":"09:11","run":47951408251,"skipped":4}
   },
   "2026-12-09": {
-   "brief": {"primary":"05:07","runs":{"schedule":0,"dispatch":0,"failed":0,"cancelled":0},"on_time":false,"status":"dispatched","output":{"date":"2026-12-08","ok":false},"dispatched_at":"06:05"},
+   "brief": {"primary":"05:07","runs":{"schedule":0,"dispatch":1,"failed":0,"cancelled":0},"on_time":false,"status":"dispatched","output":{"date":"2026-12-08","ok":false},"dispatched_at":"06:05"},
    "facility": {"primary":"02:37","runs":{"schedule":3,"dispatch":0,"failed":0,"cancelled":0},"on_time":true,"status":"succeeded","by":"schedule","at":"02:41","run":48121247231,"skipped":2},
    "update": {"every_h":6,"recent":2,"status":"ok","last":"03:40","last_event":"schedule","last_state":"success"},
    "watchdog_scheduled_runs": 0,
