@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>장대장 갈아타기 타이밍</title>
+<title>갈아타기 타이밍 | 집예보</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -82,7 +82,7 @@ h1 em{font-style:normal;color:var(--gold)}
 </style>
 </head>
 <body>
-<div class="top"><div class="brand">★ 장대장 <span>갈아타기 타이밍</span></div><div class="badge" id="badge">불러오는 중</div></div>
+<div class="top"><div class="brand">집예보 <span>갈아타기 타이밍</span></div><div class="badge" id="badge">불러오는 중</div></div>
 <div class="wrap">
   <span class="tag">전국 아파트 실거래 <span id="totalTag">-</span>건 분석</span>
   <h1>지금, <em>갈아탈 타이밍</em>일까?</h1>
@@ -127,7 +127,7 @@ h1 em{font-style:normal;color:var(--gold)}
     </ul>
   </div>
 </div>
-<div class="foot">★ 장대장부동산그룹 · 숫자로 보는 갈아타기 타이밍</div>
+<div class="foot">집예보 · 숫자로 보는 갈아타기 타이밍</div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -237,7 +237,7 @@ function render(){
   </div>
   <div class="panel"><h3>가격 추이</h3><p class="cap">3개월 이동 중앙값 (억원)</p><div class="chartbox"><canvas id="c1"></canvas></div></div>
   <div class="panel"><h3>가격 차이(갭) 추이</h3><p class="cap">막대: 갭(억원) · 점선: 3년 평균 · 초록은 평균보다 좁은 달</p><div class="chartbox"><canvas id="c2"></canvas></div></div>
-  <div class="panel"><h3>장대장 한 줄 해석</h3><ul class="read">${readout(r)}</ul></div>`;
+  <div class="panel"><h3>집예보 한 줄 해석</h3><ul class="read">${readout(r)}</ul></div>`;
   const labels=M.map(ym);
   const base={responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{font:{family:'Noto Sans KR'}}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${c.parsed.y==null?'-':c.parsed.y.toFixed(2)+'억'}`}}},scales:{x:{ticks:{maxTicksLimit:8},grid:{display:false}},y:{grid:{color:'rgba(0,0,0,.06)'}}}};
   if (window.Chart){
