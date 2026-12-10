@@ -1,1 +1,1 @@
-{"k":"site_qa","label":"사이트 화면 자동 점검(휴대폰·PC 여정)","status":"ok","reason":"","at":"2026-12-10T16:42","every_h":24,"sha":"14c95cffd00c","unit":{"n":220,"fail":[]},"e2e":{"pass":1511,"fail":0,"seconds":903},"fails":[],"last_ok":"2026-12-10T16:42"}
+{"k":"site_qa","label":"사이트 화면 자동 점검(휴대폰·PC 여정)","status":"ok","reason":"","at":"2026-12-11T08:19","every_h":24,"sha":"49321cea2d73","unit":{"n":229,"fail":[]},"e2e":{"pass":1511,"fail":0,"seconds":872},"fails":[],"last_ok":"2026-12-11T08:19"}
