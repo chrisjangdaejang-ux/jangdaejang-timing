@@ -314,6 +314,7 @@ jobs:
         continue-on-error: true
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          FSS_KEY: ${{ secrets.FSS_KEY }}
         run: python scripts/chungyak.py > /tmp/chungyak.log 2>&1 && echo "청약 데이터 생성 완료" || echo "청약 데이터 생성 건너뜀"
 
       - name: 분양 데이터 생성 (청약홈 아파트·오피스텔·도시형·민간임대·무순위/잔여세대 + 정비사업 분양예정, 세부 결과는 비공개 저장소 logs/bunyang.log에만 기록)
