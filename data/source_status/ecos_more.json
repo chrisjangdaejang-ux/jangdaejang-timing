@@ -1,1 +1,1 @@
-{"k":"ecos_more","status":"ok","reason":"","at":"2026-12-12T06:21","wf":"실거래 수집 및 사이트 갱신","run":"48871531034","every_h":24,"label":"한국은행 추가 금리·대출·물가(ECOS)","screens":"대출·금리 상담 근거(44-data-coverage-audit.md)","have":14,"want":14,"last_ok":"2026-12-12T06:21"}
+{"k":"ecos_more","status":"ok","reason":"못 받은 계열 ['cofix_new', 'cofix_bal']","at":"2026-12-12T07:29","wf":"kosis 추가 지표 (수동)","run":"48886001278","every_h":24,"label":"한국은행 추가 금리·대출·물가(ECOS)","screens":"대출·금리 상담 근거(44-data-coverage-audit.md)","have":14,"want":16,"last_ok":"2026-12-12T07:29"}
