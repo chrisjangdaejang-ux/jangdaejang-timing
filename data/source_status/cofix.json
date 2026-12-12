@@ -1,1 +1,1 @@
-{"k":"cofix","status":"failed","reason":"ECOS 에서 COFIX 표를 찾지 못함(로그 [ecos+] cofix)","at":"2026-12-12T10:50","wf":"실거래 수집 및 사이트 갱신","run":"48910027663","every_h":168,"label":"COFIX 신규취급액·잔액 기준(ECOS에서 찾음)","screens":"변동금리 대출 상담·내 비서 금리(44 문서 58번)","have":0}
+{"k":"cofix","status":"failed","reason":"ECOS 에서 COFIX 표를 찾지 못함(로그 [ecos+] cofix)","at":"2026-12-12T17:24","wf":"실거래 수집 및 사이트 갱신","run":"48947980425","every_h":168,"label":"COFIX 신규취급액·잔액 기준(ECOS에서 찾음)","screens":"변동금리 대출 상담·내 비서 금리(44 문서 58번)","have":0}
