@@ -31,6 +31,14 @@ for i in 1 2 3 4; do
   git -C "$PUB" sparse-checkout set --no-cone /data/weekly/ /data/brief/wk/ /data/report/ /data/news.json /data/brief/market.json
   # 내 비서 아침 소식(대표 2026-12-07): 주말·오늘 전국 부동산 핫이슈 + 눈에 띄는 거래 7일 모음 → data/news.json (실패해도 발표는 그대로)
   python3 "$ENGINE/scripts/hot_news.py" "$PUB/data" || echo "핫이슈 모으기 건너뜀"
+  # 2026-12-14: news.json 의 새 칸(imp '왜 중요한지')이 공개 자료 검사에 걸려 주간 발표 전체가 막힘 → 아침 소식이 검사에 걸리면 그 파일만 직전 공개본으로 되돌리고 발표는 계속
+  if [ -f "$PUB/data/news.json" ]; then
+    rm -rf /tmp/newsguard && mkdir -p /tmp/newsguard && cp "$PUB/data/news.json" /tmp/newsguard/
+    if ! python3 "$ENGINE/scripts/public_guard.py" /tmp/newsguard --models "$ENGINE/data"; then
+      echo "::warning::아침 소식(news.json)이 공개 자료 검사에 걸림 → 그 파일만 직전 공개본 유지, 주간 발표는 계속"
+      git -C "$PUB" checkout -- data/news.json 2>/dev/null || rm -f "$PUB/data/news.json"
+    fi
+  fi
   python3 "$ENGINE/scripts/weekly.py" publish --site "$PUB/data" --now "$NOW"
   python3 - "$ENGINE/data/weekly/brief_wk" "$PUB/data/brief/wk" "$NOW" <<'PY'
 import sys, os, json, glob, shutil
