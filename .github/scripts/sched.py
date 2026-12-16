@@ -124,6 +124,18 @@ def report_missing_weekly(now):
         print(f'성적표·주간 동향 비교 실패({type(e).__name__}) → 평소대로'); return False
 
 
+def brief_needs_retry(now):
+    """2026-12-16: 국토부 서버 연결이 끊겨 구독 동네 3곳이 보완 브리핑(마지막 정상 확인일 표시)으로 나감.
+    오늘 브리핑(qa.json date=오늘)이 보완(supplement)이고 아직 다시 받기를 안 했으면(retry 표시 없음) True — 발송(7시대) 전, 05:00~06:45 에만.
+    같은 날 다시 만들어도 아침에 센 새 거래는 유지됨(엔진 brief.day_carry). 확인 실패면 False(평소대로)."""
+    if not (at(now.date(), '05:00') <= now < at(now.date(), '06:45')): return False
+    try:
+        Q = pub_json('data/brief/qa.json')
+        return Q.get('date') == now.date().isoformat() and Q.get('mode') == 'supplement' and not Q.get('retry')
+    except Exception as e:
+        print(f'브리핑 품질 결과 확인 실패({type(e).__name__}) → 평소대로'); return False
+
+
 # ---------- guard ----------
 def cmd_guard(name):
     cfg, now = WF[name], now_kst()
@@ -141,6 +153,10 @@ def cmd_guard(name):
         msg = '오늘 성적표는 이미 만들었지만 그 뒤에 이번 주 주간 동향이 발표돼 \'이번 주 가격 흐름\'이 비어 있음 → 다시 만듦'
         print(msg); summary(msg)
         return gh_out(run='true')
+    if done and name == 'brief' and brief_needs_retry(now):
+        msg = '오늘 브리핑은 이미 만들었지만 일부 동네 자료 받기에 실패해 보완 브리핑으로 나감 → 발송 전 한 번 다시 받아 만듦(아침 거래는 유지)'
+        print(msg); summary(msg)
+        return gh_out(run='true', retry='1')
     if done:
         r = done[0]
         msg = f'오늘({since:%m-%d %H:%M} KST 이후) 이미 성공한 실행이 있음 → 건너뜀: {kst(r["_t"])} {r["event"]} #{r["run_number"]} {r["html_url"]}'

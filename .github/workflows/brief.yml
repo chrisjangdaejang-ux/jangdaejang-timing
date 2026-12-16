@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.g.outputs.run }}
+      retry: ${{ steps.g.outputs.retry }}   # 1 = 보완 브리핑이 나간 날 발송 전 다시 받기(하루 한 번, qa.json retry 표시)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -130,6 +131,7 @@ jobs:
         env:
           JDJ_DATA: ${{ github.workspace }}/data
           BRIEF_LEDGER_DIR: ${{ github.workspace }}/engine/data/brief
+          BRIEF_RETRY: ${{ needs.guard.outputs.retry }}   # 같은 날 다시 만들어도 아침에 센 새 거래는 유지(엔진 brief.day_carry, 2026-12-16 사고)
         run: |
           A=""; [ -f /tmp/brief_areas.json ] && A="--areas /tmp/brief_areas.json"
           I=""; [ -f /tmp/brief_interest.json ] && I="--interest /tmp/brief_interest.json"
