@@ -1,0 +1,68 @@
+name: 모닝 브리핑 되살리기 (1회용, 수동 — 2026-12-16)
+# 2026-12-16 10시 재실행(브리핑 다시 만들기)이 아침에 이미 본 매매를 '새 거래 0건'으로 덮어써
+# 공개 data/brief 동네 파일의 매매 칸(1457건)과 구독 동네 카드 21장이 사라짐.
+# 매매·신고가·문장·카드·품질검사는 아침본(7dddaac), 전월세(406건)·발표 등 나머지는 재실행본(b0d9049)을 씀.
+# 공개 저장소의 data/brief 가 재실행본 그대로일 때만 바꿈(그 사이 다른 작업이 바꿨으면 아무것도 안 함).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: brief
+  cancel-in-progress: false
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 공개 저장소 받기
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git clone -q --filter=blob:none --sparse --shallow-since=2026-12-14 -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" pub
+          cd pub && git sparse-checkout set --no-cone /data/brief/
+          git log --oneline -3
+          if [ "$(git rev-parse HEAD:data/brief)" != "$(git rev-parse b0d90493fa78:data/brief)" ]; then echo "data/brief 가 재실행본과 다름 → 아무것도 안 함"; exit 1; fi
+      - name: 합치기
+        working-directory: pub
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          M0 = '7dddaac6caff'
+          def old(p): return json.loads(subprocess.run(['git', 'show', f'{M0}:{p}'], capture_output=True, check=True).stdout)
+          TR = ('trades', 'cancels', 'urgent', 'urgent_lo', 'ntr', 'nhi', 'lines', 'pro')
+          idx = json.load(open('data/brief/index.json')); merged = {}
+          for a in idx['areas']:
+              g = a['g']; p = f'data/brief/{g}.json'
+              R = json.load(open(p)); M = old(p)
+              assert M['date'] == R['date'] == '2026-12-16', g
+              for k in TR:
+                  if k in M: R[k] = M[k]
+                  else: R.pop(k, None)
+              R['win']['t'] = M['win']['t']
+              dn = {}
+              for d, n, h, _ in M.get('dongs', []): dn[d] = [n, h, 0]
+              for d, _, _, r in R.get('dongs', []): dn.setdefault(d, [0, 0, 0])[2] = r
+              R['dongs'] = sorted(([d, *v] for d, v in dn.items()), key=lambda x: (-(x[1] + x[3]), x[0]))
+              json.dump(R, open(p, 'w'), ensure_ascii=False, separators=(',', ':'))
+              merged[g] = R
+          Mi = old('data/brief/index.json')
+          for a in Mi['areas']: a['r'] = merged[a['g']]['nrent']
+          json.dump(Mi, open('data/brief/index.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+          mk = json.load(open('data/brief/market.json'))
+          sn = sum(S['ntr'] for S in merged.values()); sr = sum(S['nrent'] for S in merged.values())
+          for a in Mi['areas']:
+              S = merged[a['g']]
+              assert a['n'] == S['ntr'] and a['r'] == S['nrent'] and a['hi'] == S['nhi'], a['g']
+              assert sum(d[1] for d in S['dongs']) == S['ntr'] and sum(d[3] for d in S['dongs']) == S['nrent'] + S['monthly'], a['g']
+          assert sn == mk['kr']['n'], (sn, mk['kr']['n'])
+          print('동네', len(merged), '곳 · 매매', sn, '건 · 전월세', sr, '건')
+          PY
+          git -c core.quotePath=false diff -z --name-only 7dddaac6caff b0d90493fa78 -- data/brief/card | tr '\0' '\n' | grep -v 'market.png$' | tr '\n' '\0' | xargs -0 git checkout 7dddaac6caff -- data/brief/qa.json
+          git -c core.quotePath=false status --short | head -40
+      - name: 공개 저장소에 올리기
+        working-directory: pub
+        run: |
+          git add -A data/brief
+          git -c user.name=chrisjangdaejang-ux -c user.email=chrisjangdaejang-ux@users.noreply.github.com commit -q -m "모닝 브리핑 2026-12-16: 아침 매매 내용 되살림 + 재실행 전월세 합침"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && echo "공개 저장소로 내보냄" && exit 0; sleep 5; done; exit 1
