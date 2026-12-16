@@ -1,1 +1,1 @@
-{"k":"rh_trade","status":"ok","reason":"","at":"2026-12-16T20:08","wf":"실거래 수집 및 사이트 갱신","run":"49760455609","every_h":6,"label":"연립·다세대 매매 실거래(국토부)","screens":"빌라·재개발 화면","calls":0,"done":0,"left":0,"last_ok":"2026-12-16T20:08"}
+{"k":"rh_trade","status":"failed","reason":"오류 332건(예: HTTPSConnectionPool(host='apis.data.go.kr', port=443): Max retries exceeded with)","at":"2026-12-17T01:29","wf":"실거래 수집 및 사이트 갱신","run":"49798430792","every_h":6,"label":"연립·다세대 매매 실거래(국토부)","screens":"빌라·재개발 화면","calls":332,"done":0,"provider_error":false,"last_ok":"2026-12-16T20:08"}
