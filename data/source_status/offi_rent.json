@@ -1,1 +1,1 @@
-{"k":"offi_rent","status":"failed","reason":"('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))","at":"2026-12-19T22:05","wf":"실거래 수집 및 사이트 갱신","run":"50486958723","every_h":6,"label":"오피스텔 전월세 실거래(국토부)","screens":"오피스텔 화면 임대 수익","last_ok":"2026-12-19T19:11"}
+{"k":"offi_rent","status":"ok","reason":"오류 34건 건너뜀(다음 실행에서 다시)","at":"2026-12-20T06:37","wf":"실거래 수집 및 사이트 갱신","run":"50530859124","every_h":6,"label":"오피스텔 전월세 실거래(국토부)","screens":"오피스텔 화면 임대 수익","calls":320,"done":277,"left":616,"last_ok":"2026-12-20T06:37"}
