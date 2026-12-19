@@ -1,0 +1,74 @@
+name: 홈 자료 계기판 숫자 만들기
+# engine #381(대표 12/18 15:58·15:59 승인): 홈 '자료 계기판'·'오늘의 통계'가 읽는 data/site-stats.json 을 자동 집계로 만들어
+# 공개 저장소(jangdaejang-data gh-pages)에 올려요. 손으로 적는 숫자 없음 · '실시간' 대신 자료별 실제 마지막 갱신 시각.
+# 생성기: jangdaejang-calc tools/site-stats.js(시험 tools/site-stats-test.js). 이 파일 사본: jangdaejang-calc tools/site-stats.workflow.yml
+# 언제: 정기 수집('실거래 수집 및 사이트 갱신')이 끝날 때마다 + 3시간마다(47분) + 수동 실행.
+# 읽는 것: 이 저장소 data/manifest*.json(종류·시군구·월별 받은 건수) · data/source_status/(원천별 마지막 성공 시각)
+#          공개 data/index.json(시군구 이름·단지 수) · 서버 opsStat(하루 합계 숫자만 — solved)
+# 실패하면 올리지 않음(직전 공개본 그대로). 강제 push 없음.
+on:
+  workflow_run:
+    workflows: ['실거래 수집 및 사이트 갱신']
+    types: [completed]
+  schedule:
+    - cron: '47 */3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: site-stats
+  cancel-in-progress: false
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 수집 기록만 받기(저장소 전체를 받지 않음)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /data/manifest*.json
+            /data/source_status/
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 생성기 받기(jangdaejang-calc main)
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/chrisjangdaejang-ux/jangdaejang-calc/main/tools/site-stats.js -o /tmp/site-stats.js
+          node -e "require('/tmp/site-stats.js')" && echo "생성기 받음"
+      - name: 공개 자료 받기(index.json·직전 site-stats.json 만)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          [ -n "$PUBLISH_TOKEN" ] || { echo "PUBLISH_TOKEN 없음"; exit 1; }
+          git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/pub
+          cd /tmp/pub && git sparse-checkout set --no-cone /data/index.json /data/site-stats.json
+          ls -la data
+      - name: 서버 하루 합계(opsStat — 숫자만, 개인정보 없음) 받기
+        continue-on-error: true
+        run: |
+          U=$(curl -fsSL https://raw.githubusercontent.com/chrisjangdaejang-ux/jangdaejang-calc/main/assets/report.js | grep -oE 'https://script\.google\.com/macros/s/[A-Za-z0-9_-]{20,}/exec' | head -1)
+          [ -n "$U" ] && curl -fsSL --max-time 90 "$U?action=opsStat" -o /tmp/ops.json && node -e "const o=JSON.parse(require('fs').readFileSync('/tmp/ops.json','utf8'));console.log('opsStat',o.ok,o.at,!!o.use,!!o.asstFb,!!o.rpt)" || { echo "opsStat 못 받음 → solved 는 직전 장부 그대로"; rm -f /tmp/ops.json; }
+      - name: site-stats.json 만들기
+        run: |
+          OPS=""; [ -f /tmp/ops.json ] && OPS="--ops /tmp/ops.json"
+          PREV=""; [ -f /tmp/pub/data/site-stats.json ] && cp /tmp/pub/data/site-stats.json /tmp/prev-site-stats.json && PREV="--prev /tmp/prev-site-stats.json"
+          node /tmp/site-stats.js --raw data --site /tmp/pub/data $PREV $OPS --out /tmp/pub/data/site-stats.json
+      - name: 공개 저장소에 올리기(data/site-stats.json 한 파일)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          cd /tmp/pub
+          git -c user.name=jangdaejang-bot -c user.email=actions@users.noreply.github.com add data/site-stats.json
+          git diff --cached --quiet && { echo "바뀐 것 없음"; exit 0; }
+          git -c user.name=jangdaejang-bot -c user.email=actions@users.noreply.github.com commit -qm "홈 자료 계기판 $(TZ=Asia/Seoul date +%F' '%H:%M)"
+          for i in 1 2 3; do
+            git push -q origin HEAD:gh-pages && { echo "올림"; exit 0; }
+            echo "다시 시도 $i"; sleep 20
+            git fetch -q --depth 1 origin gh-pages && git rebase -q FETCH_HEAD || { git rebase --abort || true; echo "합치기 실패 → 다음 실행에서 다시"; exit 1; }
+          done
+          exit 1
