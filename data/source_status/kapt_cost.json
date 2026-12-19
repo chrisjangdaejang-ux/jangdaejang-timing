@@ -1,1 +1,1 @@
-{"k":"kapt_cost","status":"failed","reason":"오류: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))","at":"2026-12-19T03:23","wf":"실거래 수집 및 사이트 갱신","run":"50299655077","every_h":6,"label":"국토부 공동주택 관리비(공용관리비·개별사용료·장기수선충당금)","screens":"단지 상세 관리비 한 줄·내 비서 관리비 질문","calls":0}
+{"k":"kapt_cost","status":"failed","reason":"오류 17건","at":"2026-12-19T08:21","wf":"실거래 수집 및 사이트 갱신","run":"50373428504","every_h":6,"label":"국토부 공동주택 관리비(공용관리비·개별사용료·장기수선충당금)","screens":"단지 상세 관리비 한 줄·내 비서 관리비 질문","calls":340,"done":11}
