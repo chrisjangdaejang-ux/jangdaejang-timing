@@ -366,6 +366,18 @@ jobs:
         continue-on-error: true
         run: python scripts/track.py snap site/data
 
+      - name: 거래 원자료 전 연도 보관 (Cloudflare R2 jipyebo-data — 대표 12/20 20:59 승인, engine scripts/r2_upload.py · calc #454)
+        # 전 종류(아파트·빌라·오피스텔·단독·상가·건물·공장·토지, 매매·전월세) 개별 거래 연도 파일은 R2 로만(GitHub Pages 용량 한도), Pages 엔 site/data/tx 색인만.
+        # 바뀐 연도만 올림(쓰기 요청 절약). 비밀값이 없거나 실패해도 다른 단계·공개본에 영향 없음(직전 색인 유지). 값은 로그에 찍지 않음.
+        continue-on-error: true
+        timeout-minutes: 35
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          TX_BUDGET_SEC: '1500'          # 25분 넘으면 남은 구는 다음 실행으로(첫 실행은 몇 번에 나눠 채움)
+        run: python scripts/r2_upload.py tx site/data 2>&1 | tail -20 || echo "거래 원자료 보관 건너뜀(직전 색인 유지)"
+
       - name: 자료 원천 상태 (원천마다 한 줄 — ok / 실패+이유 / 한도 / 신청 필요, 실행 요약 표에도)
         if: always()
         continue-on-error: true
