@@ -1,1 +1,1 @@
-{"k":"living_air","status":"failed","reason":"RuntimeError HTTPSConnectionPool(host='apis.data.go.kr', port=443): Max retries exceeded with url: /B552584/Arplt","at":"2026-12-20T14:42","wf":"실거래 수집 및 사이트 갱신","run":"50545888884","every_h":6,"calls":1,"last_ok":"2026-12-20T09:58"}
+{"k":"living_air","status":"ok","reason":"측정소 674곳 · 측정 시각 2026-12-20 17:00 · PM10 결측 25곳 · 모은 날 11일","at":"2026-12-20T17:23","wf":"실거래 수집 및 사이트 갱신","run":"50584690484","every_h":6,"calls":1,"last_ok":"2026-12-20T17:23"}
