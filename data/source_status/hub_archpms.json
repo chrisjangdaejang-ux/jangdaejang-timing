@@ -1,1 +1,1 @@
-{"k":"hub_archpms","status":"failed","reason":"error","at":"2026-12-20T01:21","wf":"실거래 수집 및 사이트 갱신","run":"50486958723","every_h":6,"label":"건축인허가 기본개요(건축HUB)","screens":"지도 신축 현장 레이어","calls":294,"last_ok":"2026-12-16T08:05"}
+{"k":"hub_archpms","status":"failed","reason":"error","at":"2026-12-20T10:04","wf":"실거래 수집 및 사이트 갱신","run":"50530859124","every_h":6,"label":"건축인허가 기본개요(건축HUB)","screens":"지도 신축 현장 레이어","calls":18,"last_ok":"2026-12-16T08:05"}
