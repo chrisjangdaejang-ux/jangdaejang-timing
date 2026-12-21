@@ -124,6 +124,23 @@ def report_missing_weekly(now):
         print(f'성적표·주간 동향 비교 실패({type(e).__name__}) → 평소대로'); return False
 
 
+def brief_missing_weekly(now):
+    """2026-12-21: 주간 계산이 늦어(08:40 발표) 06:08 에 만든 브리핑에 '지난주 우리 지역은?' 칸이 빠짐(12/14 도 비슷).
+    이번 주 판이 오늘 발표됐는데(발표 시각 지남) 공개 data/brief/wk/market.json 의 date 가 오늘이 아니면 True(브리핑 다시 만듦 —
+    아침에 센 새 거래는 유지, brief.yml 이 발표 시각 지난 칸을 바로 공개). 확인 실패면 False(평소대로)."""
+    try:
+        W = pub_json('data/weekly/index.json')
+        latest = W.get('latest'); wk = next((x for x in (W.get('weeks') or []) if x.get('w') == latest), None)
+        if not latest or not wk: return False
+        rel = datetime.datetime.fromisoformat(str(wk.get('first_release') or wk.get('release'))).astimezone(KST)
+        if rel > now or rel.date() != now.date(): return False
+        try: M = pub_json('data/brief/wk/market.json')
+        except Exception: M = {}
+        return M.get('date') != now.date().isoformat()
+    except Exception as e:
+        print(f'브리핑·주간 동향 비교 실패({type(e).__name__}) → 평소대로'); return False
+
+
 def brief_needs_retry(now):
     """2026-12-16: 국토부 서버 연결이 끊겨 구독 동네 3곳이 보완 브리핑(마지막 정상 확인일 표시)으로 나감.
     오늘 브리핑(qa.json date=오늘)이 보완(supplement)이고 아직 다시 받기를 안 했으면(retry 표시 없음) True — 발송(7시대) 전, 05:00~06:45 에만.
@@ -151,6 +168,10 @@ def cmd_guard(name):
         return gh_out(run='true')
     if done and name == 'report' and report_missing_weekly(now):
         msg = '오늘 성적표는 이미 만들었지만 그 뒤에 이번 주 주간 동향이 발표돼 \'이번 주 가격 흐름\'이 비어 있음 → 다시 만듦'
+        print(msg); summary(msg)
+        return gh_out(run='true')
+    if done and name == 'brief' and brief_missing_weekly(now):
+        msg = '오늘 브리핑은 이미 만들었지만 그 뒤에 이번 주 주간 동향이 발표돼 \'지난주 우리 지역은?\' 칸이 빠짐 → 다시 만듦(아침 거래는 유지)'
         print(msg); summary(msg)
         return gh_out(run='true')
     if done and name == 'brief' and brief_needs_retry(now):
@@ -306,6 +327,21 @@ def cmd_watchdog(dry=False):
             lines.append(f'- {name}: 이미 끝남(already done) · {o["status"]} by {o["by"]} {o["at"]}' + (f' · 공개 결과 date={oc.get("date")}' if oc else ''))
         else:
             lines.append(f'- {name}: {o["status"]}')
+        if name == 'brief' and o['status'] in ('succeeded', 'recovered') and brief_missing_weekly(now):
+            # 주간 동향이 브리핑보다 늦게 발표된 날: 브리핑을 한 번 다시 만들어 '지난주 우리 지역은?' 칸을 채움(하루 최대 MAX_DISPATCH 번)
+            mine = [r for r in runs if r['event'] == 'workflow_dispatch' and (r.get('triggering_actor') or {}).get('login') == BOT
+                    and r.get('status') != 'completed']
+            allm = [r for r in runs if r['event'] == 'workflow_dispatch' and (r.get('triggering_actor') or {}).get('login') == BOT]
+            if mine: lines.append('  브리핑 주간 칸 비어 있음 — 다시 만드는 중')
+            elif len(allm) >= MAX_DISPATCH + 1: lines.append('  ::warning::브리핑 주간 칸 비어 있음 — 감시가 이미 여러 번 다시 실행(원인 확인 필요)')
+            elif dry: lines.append('  브리핑 주간 칸 비어 있음 → (dry-run) 다시 실행하지 않음')
+            else:
+                try:
+                    api(f'/repos/{REPO}/actions/workflows/{cfg["file"]}/dispatches', 'POST', {'ref': 'main'})
+                    o['weekly_card'] = 'dispatched'; dispatched.append(name)
+                    lines.append('  브리핑 주간 칸 비어 있음(주간 동향이 브리핑 뒤에 발표) → 브리핑 다시 실행 요청함')
+                except urllib.error.HTTPError as e:
+                    lines.append(f'  ::error::브리핑 주간 칸 다시 실행 요청 실패 HTTP {e.code}')
         if name in ('brief', 'report') and oc and oc.get('ok') is False and o['status'] in ('succeeded', 'recovered'):
             lines.append(f'  ::warning::{name} 실행은 성공했지만 공개 결과 date={oc.get("date")} (오늘 {today})')
         rep['wf'][name] = o
