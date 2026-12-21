@@ -1,4 +1,4 @@
-2026-12-21 trade done=724 left=44 calls=768 from=200601 target=200601 missing=0 eta=2026-12-21
+2026-12-21 trade done=0 left=44 calls=44 from=200601 target=200601 missing=0 eta=2026-12-21
 2026-12-21 rent done=0 left=0 calls=0 from=201101 target=201101 missing=0 eta=2026-12-21
 2026-12-21 villa done=0 left=0 calls=0 from=201001 target=201001 missing=0 eta=2026-12-21
 2026-12-21 rh_rent done=0 left=0 calls=1 from=201101 target=201101 missing=0 eta=2026-12-21
