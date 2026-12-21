@@ -1,1 +1,1 @@
-{"k":"kapt_cost","status":"failed","reason":"오류: HTTPSConnectionPool(host='apis.data.go.kr', port=443): Max retries exceeded with url: /1613000/AptCmnuseManageCostServic","at":"2026-12-21T19:25","wf":"실거래 수집 및 사이트 갱신","run":"50738184070","every_h":6,"label":"국토부 공동주택 관리비(공용관리비·개별사용료·장기수선충당금)","screens":"단지 상세 관리비 한 줄·내 비서 관리비 질문","calls":0}
+{"k":"kapt_cost","status":"failed","reason":"오류 10건","at":"2026-12-22T01:38","wf":"실거래 수집 및 사이트 갱신","run":"50797168086","every_h":6,"label":"국토부 공동주택 관리비(공용관리비·개별사용료·장기수선충당금)","screens":"단지 상세 관리비 한 줄·내 비서 관리비 질문","calls":304,"done":10}
