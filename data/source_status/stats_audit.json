@@ -1,1 +1,1 @@
-{"k":"stats_audit","status":"failed","reason":"통계 재계산 불일치 900건 {'count': 258, 'month_count': 258, 'series': 230, 'offi_series': 154}","at":"2026-12-21T15:59","wf":"실거래 수집 및 사이트 갱신","run":"50729474137","units":475,"deals":7807,"errors":900,"price_gap":3,"last_ok":"2026-12-19T23:56"}
+{"k":"stats_audit","status":"failed","reason":"통계 재계산 불일치 900건 {'count': 258, 'month_count': 258, 'series': 230, 'offi_series': 154}","at":"2026-12-21T19:12","wf":"실거래 수집 및 사이트 갱신","run":"50738184070","units":475,"deals":7807,"errors":900,"price_gap":3,"last_ok":"2026-12-19T23:56"}
