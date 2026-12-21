@@ -1,1 +1,1 @@
-{"k":"stats_audit","status":"failed","reason":"통계 재계산 불일치 1건 {'band': 1}","at":"2026-12-21T07:01","wf":"실거래 수집 및 사이트 갱신","run":"50667510967","units":480,"deals":11447,"errors":1,"price_gap":0,"last_ok":"2026-12-19T23:56"}
+{"k":"stats_audit","status":"failed","reason":"통계 재계산 불일치 1건 {'band': 1}","at":"2026-12-21T11:20","wf":"실거래 수집 및 사이트 갱신","run":"50683867023","units":469,"deals":8037,"errors":1,"price_gap":0,"last_ok":"2026-12-19T23:56"}
