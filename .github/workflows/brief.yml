@@ -93,7 +93,7 @@ jobs:
         run: |
           # ① 구독 동네 먼저(호출 예산 우선) ② 기본 동네(BRIEF_DEFAULT, 기본 서울 25곳) 중 ①에 없는 곳 — 정기 수집은 최근 달을 6일마다만 다시 받아서,
           #    이 단계 없이는 기본 동네 '새로 올라온 거래'가 매일 0건이 됨(2026-11-21·22 실제로 0건, 구독 목록 토큰 없음)
-          if [ -f /tmp/brief_areas.json ]; then python engine/scripts/brief.py fetch --out /tmp/fresh --areas /tmp/brief_areas.json; else echo "구독 동네 없음 → 기본 동네만 다시 받음"; fi
+          if [ -f /tmp/brief_areas.json ]; then timeout -k 15s 7m python engine/scripts/brief.py fetch --out /tmp/fresh --areas /tmp/brief_areas.json || echo "구독 동네 받기 중간에 멈춤(시간 한도) → 받은 것만 씀"; else echo "구독 동네 없음 → 기본 동네만 다시 받음"; fi
           python3 - <<'PY'
           import json, os
           codes = (json.load(open(os.path.join(os.environ['JDJ_DATA'], 'sgg_codes.json'))).get('codes') or {})
@@ -107,7 +107,7 @@ jobs:
           json.dump({'areas': [{'g': g} for g in sorted(want)]}, open('/tmp/default_areas.json', 'w'))
           print('기본 동네 다시 받기', len(want), '곳')
           PY
-          python engine/scripts/brief.py fetch --out /tmp/fresh --areas /tmp/default_areas.json
+          timeout -k 15s 7m python engine/scripts/brief.py fetch --out /tmp/fresh --areas /tmp/default_areas.json || echo "기본 동네 받기 중간에 멈춤(시간 한도) → 받은 것만 씀"
       - name: 전국 시·군·구 최신 두 달 매매 다시 받기 ('오늘의 부동산 시장' 전국 칸용, 매매만)
         # 이 단계가 없으면 서울(기본 동네)만 매일 다시 받고 나머지 시·군·구는 정기 수집(6일마다)을 기다려,
         # 전국 칸이 서울 숫자와 똑같이 나옴(2026-11-22 전국 620건 = 서울 620건). 위에서 이미 받은 달은 건너뜀 → 약 230곳 × 2달 ≈ 460회
@@ -117,7 +117,14 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           JDJ_DATA: ${{ github.workspace }}/data
           BRIEF_CALL_BUDGET: ${{ vars.BRIEF_NATIONAL_BUDGET || '700' }}
-        run: python engine/scripts/brief.py fetch --out /tmp/fresh --all --kinds t
+        # 2026-12-22: 국토부 서버가 자꾸 끊겨 이 단계가 25분 한도에 걸렸는데, 멈춘 받기 프로세스가 뒤에서 계속 돌며 브리핑 만드는 도중에
+        # /tmp/fresh 에 파일을 더 써서 원본 대조(raw)가 '원자료와 다름'으로 발송 보류(hold)됨(12-19·12-22 같은 일). 단계 한도 전에 스스로 끝내고(timeout),
+        # 아래 '남은 받기 정리' 단계가 혹시 남은 프로세스를 끈다.
+        run: timeout -k 15s 23m python engine/scripts/brief.py fetch --out /tmp/fresh --all --kinds t || echo "전국 받기 중간에 멈춤(시간 한도) → 받은 곳만 씀, 나머지는 정기 수집본"
+      - name: 남은 받기 정리 (브리핑 만드는 동안 /tmp/fresh 가 바뀌지 않게)
+        if: always()
+        run: |
+          pkill -f 'engine/scripts/brief.py fetch' && { echo "남은 받기 프로세스를 끔"; sleep 5; pkill -9 -f 'engine/scripts/brief.py fetch' || true; } || echo "남은 받기 프로세스 없음"
       - name: 새 정책·교통·공급 발표 모으기 (공식 보도자료 목록 — 국토부·정책브리핑 부처·금융위·서울시·인천시)
         # 실패해도 브리핑은 그대로 만듦(새 발표 칸만 빠짐). 결과: 비공개 엔진 data/brief/policy_news.json(여러 날 중복 제거용, 아래 저장 단계가 커밋)
         continue-on-error: true
