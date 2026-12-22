@@ -190,6 +190,8 @@ jobs:
         env:
           SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          GG_OPENAPI_KEY: ${{ secrets.GG_OPENAPI_KEY }}   # 경기 발달 골목 상권 추정 매출(경기데이터드림, 대표 12/22 등록) — engine scripts/gg_golmok.py, 로그 [gg-golmok]
+          GG_GOLMOK_SERVICE: ${{ vars.GG_GOLMOK_SERVICE || '' }}             # 서비스 이름(비우면 경기데이터드림 검색으로 찾음)
           SEMAS_MAX_MIN: '25'
         run: python scripts/sangkwon.py || echo "상권 통계 수집 건너뜀"                    # 로그 [sangkwon]
 
