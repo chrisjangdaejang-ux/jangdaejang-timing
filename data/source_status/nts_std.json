@@ -1,1 +1,1 @@
-{"k":"nts_std","status":"failed","reason":"HTTPSConnectionPool(host='www.data.go.kr', port=443): Max retries exceeded with url: /data/3036455/fileData.do (Caused b","at":"2026-12-22T13:18","wf":"실거래 수집 및 사이트 갱신","run":"50937874558","every_h":720}
+{"k":"nts_std","status":"failed","reason":"HTTPSConnectionPool(host='www.data.go.kr', port=443): Max retries exceeded with url: /data/3036455/fileData.do (Caused b","at":"2026-12-22T18:36","wf":"실거래 수집 및 사이트 갱신","run":"50973729270","every_h":720}
