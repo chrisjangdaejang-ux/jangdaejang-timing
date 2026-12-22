@@ -1,1 +1,1 @@
-{"k":"applyhome_bunyang","status":"failed","reason":"상태 {'apt': 'empty', 'ofc': 'empty', 'rmd': 'empty'}","at":"2026-12-22T14:04","wf":"실거래 수집 및 사이트 갱신","run":"50937874558","every_h":6,"label":"청약홈 분양정보 — 공고(아파트·오피스텔·민간임대·무순위)","screens":"분양 화면","n":449,"last_ok":"2026-12-21T22:31"}
+{"k":"applyhome_bunyang","status":"ok","reason":"","at":"2026-12-22T19:24","wf":"실거래 수집 및 사이트 갱신","run":"50973729270","every_h":6,"label":"청약홈 분양정보 — 공고(아파트·오피스텔·민간임대·무순위)","screens":"분양 화면","n":1738,"last_ok":"2026-12-22T19:24"}
