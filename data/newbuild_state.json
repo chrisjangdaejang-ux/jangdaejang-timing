@@ -1,1 +1,1 @@
-{"status":"ok","cursor":427,"url":"https://apis.data.go.kr/1613000/ArchPmsHubService/getApBasisOulnInfo","at":"2026-12-23","calls":800,"codes":2730,"dates":"on","dong":"ok","hstp":"ok","round":6,"roundAt":"2026-12-23"}
+{"status":"error","cursor":440,"url":"https://apis.data.go.kr/1613000/ArchPmsHubService/getApBasisOulnInfo","at":"2026-12-23","calls":65,"codes":2730,"dates":"on","dong":"ok","hstp":"ok","round":6,"roundAt":"2026-12-23"}
