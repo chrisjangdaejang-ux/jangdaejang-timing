@@ -1,1 +1,1 @@
-{"k":"mois_bjd_code","status":"failed","reason":"('Connection aborted.', RemoteDisconnected('Remote end closed connection without — 기존 목록 유지","at":"2026-12-24T00:55","wf":"실거래 수집 및 사이트 갱신","run":"51349668881","every_h":720,"label":"행정안전부 법정동코드","screens":"시군구 목록(모든 수집의 기준)","last_ok":"2026-12-23T15:11"}
+{"k":"mois_bjd_code","status":"ok","reason":"","at":"2026-12-24T05:45","wf":"실거래 수집 및 사이트 갱신","run":"51432767893","every_h":720,"label":"행정안전부 법정동코드","screens":"시군구 목록(모든 수집의 기준)","last_ok":"2026-12-24T05:45"}
