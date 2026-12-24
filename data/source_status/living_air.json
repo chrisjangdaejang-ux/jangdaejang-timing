@@ -1,1 +1,1 @@
-{"k":"living_air","status":"failed","reason":"RuntimeError HTTPSConnectionPool(host='apis.data.go.kr', port=443): Max retries exceeded with url: /B552584/Arplt","at":"2026-12-24T19:30","wf":"실거래 수집 및 사이트 갱신","run":"51519373988","every_h":6,"calls":1,"last_ok":"2026-12-24T12:32"}
+{"k":"living_air","status":"failed","reason":"RuntimeError HTTPSConnectionPool(host='apis.data.go.kr', port=443): Read timed out. (read timeout=25)","at":"2026-12-24T22:32","wf":"실거래 수집 및 사이트 갱신","run":"51562334561","every_h":6,"calls":1,"last_ok":"2026-12-24T12:32"}
