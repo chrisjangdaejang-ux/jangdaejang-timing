@@ -1,0 +1,59 @@
+name: 공개 자료 R2 복사 (gh-pages data/ → Cloudflare R2)
+# 대표 지시 2026-12-25 07:43 'R2로 자료 옮겨' — 엔진 scripts/r2_mirror.py.
+# 공개 자료를 만드는 워크플로(아래 9곳)는 그대로 jangdaejang-data gh-pages 에 올리고, 이 워크플로가 끝날 때마다 바뀐 파일만 R2(버킷 jipyebo-data, data/…)로 맞춤.
+# 화면(calc)은 R2 주소를 먼저 읽고 실패하면 예전 Pages 주소로 자동 대체. 비밀값(R2_*)은 update.yml '거래 원자료 보관'과 같은 것 — 값은 로그에 찍지 않음.
+# 되돌리기: 이 파일을 지우거나 Actions 화면에서 이 워크플로를 [Disable workflow] — 화면은 Pages 주소로 대체되므로 서비스 영향 없음.
+
+on:
+  workflow_run:
+    workflows:
+      - 실거래 수집 및 사이트 갱신
+      - 모닝 브리핑 (매일 새벽)
+      - 예측 맞히기 문제·정답 (매일 아침 + 목요일 저녁)
+      - 주간 실거래 동향 (매주 월요일 새벽)
+      - 주간 실거래 동향 발표 (매주 월요일 오전 7시)
+      - 홈 자료 계기판 숫자 만들기
+      - 장대장TV 주간 유튜브 키트 (일요일 밤)
+      - 주간 현장 보고서 (매주 월요일)
+      - 평형(공급면적) 건축물대장 전국 수집
+    types: [completed]
+  schedule:
+    - cron: '9 * * * *'          # 매시 9분 — 놓친 변경을 메우는 안전망(바뀐 것이 없으면 쓰기 요청 0)
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: '시험 실행(1 이면 바뀔 개수만 세고 올리지 않음)'
+        default: '0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r2-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 복사 프로그램 불러오기 (비공개 엔진 scripts 만)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-engine.git" engine
+          git -C engine sparse-checkout set scripts
+          test -f engine/scripts/r2_mirror.py && echo "엔진 불러옴"
+
+      - name: 공개 자료 받기 (jangdaejang-data gh-pages 최신본)
+        run: |
+          git clone -q --depth 1 -b gh-pages https://github.com/chrisjangdaejang-ux/jangdaejang-data.git pub
+          echo "gh-pages $(git -C pub rev-parse --short HEAD)"
+
+      - name: R2 로 바뀐 파일만 복사
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_MIRROR_DRY: ${{ inputs.dry || '0' }}
+        run: python3 engine/scripts/r2_mirror.py pub
