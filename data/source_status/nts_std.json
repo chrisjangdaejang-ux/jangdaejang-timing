@@ -1,1 +1,1 @@
-{"k":"nts_std","status":"failed","reason":"HTTPSConnectionPool(host='www.data.go.kr', port=443): Max retries exceeded with url: /data/3036455/fileData.do (Caused b","at":"2026-12-24T18:43","wf":"실거래 수집 및 사이트 갱신","run":"51519373988","every_h":720}
+{"k":"nts_std","status":"failed","reason":"\"There is no item named '[Content_Types].xml' in the archive\"","at":"2026-12-24T21:23","wf":"실거래 수집 및 사이트 갱신","run":"51562334561","every_h":720}
