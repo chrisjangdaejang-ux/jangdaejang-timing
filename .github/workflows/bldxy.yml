@@ -52,10 +52,12 @@ jobs:
         run: |
           [ -d engine ] || exit 0
           [ -f data/bldxy.json ] && cp data/bldxy.json engine/data/ || true
+          [ -f data/places.json ] && cp data/places.json engine/data/ || true
           mkdir -p engine/logs && cp /tmp/bldxy.log engine/logs/ 2>/dev/null || true
           cd engine
           git config user.name "jangdaejang-bot"; git config user.email "actions@users.noreply.github.com"
           git add data/bldxy.json logs/bldxy.log 2>/dev/null || true
+          git add data/places.json 2>/dev/null || true
           [ -f data/private/juso_lot_xy.json ] && git add data/private/juso_lot_xy.json || true
           git diff --cached --quiet || git commit -qm "건물 위치 $(date -u +%F)"
           for i in 1 2 3; do git pull -q --rebase -X theirs && git push -q && break; sleep 5; done || true
