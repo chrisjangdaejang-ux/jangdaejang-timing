@@ -1,1 +1,1 @@
-{"k":"metro_daegu","status":"failed","reason":"HTTPSConnectionPool(host='www.daegu.go.kr', port=443): Max retries exceeded with url: /build/index.d","at":"2026-12-25T10:08","wf":"실거래 수집 및 사이트 갱신","run":"51671489813","every_h":168,"label":"대구 정비사업 추진현황(파일)","screens":"대구 재개발 단계","last_ok":"2026-12-18T10:16"}
+{"k":"metro_daegu","status":"ok","reason":"","at":"2026-12-25T14:23","wf":"실거래 수집 및 사이트 갱신","run":"51682806867","every_h":168,"label":"대구 정비사업 추진현황(파일)","screens":"대구 재개발 단계","last_ok":"2026-12-25T14:23"}
