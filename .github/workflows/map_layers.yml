@@ -1,0 +1,73 @@
+name: 지도 통계 층 요약 만들기
+# 대표 12/25 08:18 '모든 통계가 지도로도 나와야 하는데' — 지도 '지역 분석'의 빌라·오피스텔 전세가율·수익률, 상가 공실률·임대료, 신축 현장,
+# 인구 이동·아파트 매수자·근로자 급여·부동산원 전세지수(시·군·구), 평균 분양가·청약 당첨 가점(시·도)을 미리 계산해 두는 일.
+# 생성기: jangdaejang-calc tools/map-layers-build.js — AI 비서 도구(assets/assistant-tools.js run) 결과 글자를 그대로 모음(새 계산 없음). 시험: tools/map-layers-test.js
+# 이 파일 사본: jangdaejang-calc tools/map-layers.workflow.yml(calc #626)
+# 결과: jangdaejang-data gh-pages data/region/maplayers.json 한 파일(2026-12-25 기준 162,706바이트 · 압축 전송 약 26KB). 지도는 이 파일이 없으면 사이트 사본(assets/map-layers.json)을 읽어요.
+# 언제: 정기 수집('실거래 수집 및 사이트 갱신')이 끝날 때마다 + 하루 한 번(06:23) + 수동 실행(Actions 탭 'Run workflow' — 바로 한 번).
+# 정기 수집과 부딪히지 않게: 정기 수집은 시작할 때 받은 gh-pages 를 끝에 강제로 올려요(git push -f). 그 사이에 올리면 이 파일이 예전 것으로 되돌아가므로,
+#   정기 수집이 돌고 있으면 올리지 않고 끝내요(정기 수집이 끝나면 workflow_run 으로 다시 돌아요). 같은 이름표(concurrency)도 따로 써서 정기 수집 대기열을 건드리지 않아요.
+# 실패하면 올리지 않음(직전 공개본 그대로). 이 작업은 강제 push 를 쓰지 않음. 추가 API 비용 없음(공개 파일만 읽음).
+on:
+  workflow_run:
+    workflows: ['실거래 수집 및 사이트 갱신']
+    types: [completed]
+  schedule:
+    - cron: '23 21 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: map-layers
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: 정기 수집이 돌고 있으면 쉬기
+        id: busy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --status in_progress --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          q=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --status queued --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          echo "정기 수집 진행 중 $n · 대기 $q"
+          if [ "${n:-0}" != "0" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "정기 수집이 끝나면 다시 돌아요 — 이번에는 올리지 않음"; else echo "skip=0" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v4
+        if: steps.busy.outputs.skip == '0'
+        with:
+          node-version: '20'
+      - name: 생성기와 계산 모듈 받기(jangdaejang-calc main 의 assets·tools 만)
+        if: steps.busy.outputs.skip == '0'
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/chrisjangdaejang-ux/jangdaejang-calc.git /tmp/calc
+          cd /tmp/calc && git sparse-checkout set --no-cone /assets/ /tools/map-layers-build.js
+          node -e "require('/tmp/calc/tools/map-layers-build.js')" && echo "생성기 받음"
+      - name: maplayers.json 만들기(공개 자료 주소에서 읽음)
+        if: steps.busy.outputs.skip == '0'
+        run: |
+          cd /tmp/calc && node tools/map-layers-build.js --today "$(TZ=Asia/Seoul date +%F)" --out /tmp/maplayers.json
+          ls -la /tmp/maplayers.json
+          node -e "const d=JSON.parse(require('fs').readFileSync('/tmp/maplayers.json','utf8')); const n=Object.keys(d.g||{}).length; console.log('시·군·구', n, '시·도', Object.keys(d.sd||{}).length); if (n < 200) { console.log('시·군·구가 너무 적어 올리지 않음'); process.exit(1); }"
+      - name: 공개 저장소에 올리기(data/region/maplayers.json 한 파일)
+        if: steps.busy.outputs.skip == '0'
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$PUBLISH_TOKEN" ] || { echo "PUBLISH_TOKEN 없음"; exit 1; }
+          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --status in_progress --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          [ "${n:-0}" = "0" ] || { echo "만드는 사이 정기 수집이 시작돼 올리지 않음(끝나면 다시 돌아요)"; exit 0; }
+          git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/pub
+          cd /tmp/pub && git sparse-checkout set --no-cone /data/region/maplayers.json && mkdir -p data/region && cp /tmp/maplayers.json data/region/maplayers.json
+          git -c user.name=jangdaejang-bot -c user.email=actions@users.noreply.github.com add data/region/maplayers.json
+          git diff --cached --quiet && { echo "바뀐 것 없음"; exit 0; }
+          git -c user.name=jangdaejang-bot -c user.email=actions@users.noreply.github.com commit -qm "지도 통계 층 요약 $(TZ=Asia/Seoul date +%F' '%H:%M)"
+          for i in 1 2 3; do
+            git push -q origin HEAD:gh-pages && { echo "올림"; exit 0; }
+            echo "다시 시도 $i"; sleep 20
+            git fetch -q --depth 1 origin gh-pages && git rebase -q FETCH_HEAD || { git rebase --abort || true; echo "합치기 실패 → 다음 실행에서 다시"; exit 1; }
+          done
+          exit 1
