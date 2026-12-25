@@ -1,0 +1,166 @@
+name: 지도 자료만 다시 만들기 (pmap · 단독·다가구 새 칸)
+# 대표 승인 2026-12-25 10:02 '지도 자료만 따로 만드는 자동 작업을 추가해서 30분 안에 공개'.
+# 엔진 scripts/pmap.py(engine #506·#507)가 이미 공개된 price/·rent/·offi/·villa/·house/ 자료와 엔진 data/coords.json·bldxy.json·emd_center.json
+# 좌표만 다시 읽어 지도용 자료(data/pmap/…)를 만든다 — 새 API 호출 0, 좌표 요청 0, 점수·가중치 없음.
+# 단독·다가구 새 칸(house/{시군구}.json 의 ta·c2 — engine #505)은 이 저장소에 이미 받아 둔 원자료(data/sh_trade·sh_rent)만 다시 읽어 만든다(재수집 없음).
+# 올리는 방법: jangdaejang-data gh-pages 에 data/pmap/(통째 교체)·data/house/(파일 덮어쓰기)만 '추가 커밋'(강제 덮어쓰기 아님, 다른 파일은 안 건드림).
+#   '실거래 수집 및 사이트 갱신'(update.yml)은 끝에 gh-pages 를 통째로 다시 올리므로, 그 실행이 지도 자료를 만들기 전 엔진으로 시작했다면 지도 자료가 지워질 수 있다
+#   → 그 워크플로가 끝날 때마다(workflow_run) gh-pages 에 지도 자료·단독·다가구 새 칸이 있는지 보고, 빠졌을 때만 다시 만든다(있으면 바로 끝).
+# 실행: Actions 탭 → 왼쪽 '지도 자료만 다시 만들기 (pmap · 단독·다가구 새 칸)' → 오른쪽 [Run workflow] → 초록 [Run workflow].
+# 되돌리기: 이 파일을 지우거나 Actions 화면에서 이 워크플로를 [Disable workflow]. 올린 자료는 다음 정기 갱신(update.yml)이 같은 규칙으로 다시 만든다.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pmap:
+        description: '지도 자료(data/pmap) 다시 만들기 — 1 만듦 · 0 안 만듦'
+        default: '1'
+      house:
+        description: '단독·다가구 새 칸(ta·c2) 다시 만들기 — 1 만듦 · 0 안 만듦 · auto 빠졌을 때만'
+        default: 'auto'
+  workflow_run:
+    workflows:
+      - 실거래 수집 및 사이트 갱신
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pmap-now               # update 와 같은 그룹에 넣으면 7시간 넘게 기다리게 되어 따로 둠 — 대신 올릴 때 매번 최신본을 다시 받아 추가 커밋(밀리면 다시 시도)
+  cancel-in-progress: false
+
+jobs:
+  pmap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - name: 무엇을 만들지 정하기 (공개 저장소에 지도 자료·단독·다가구 새 칸이 있는지 확인)
+        id: need
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          EV: ${{ github.event_name }}
+          IN_PMAP: ${{ github.event.inputs.pmap }}
+          IN_HOUSE: ${{ github.event.inputs.house }}
+        run: |
+          if [ -z "$PUBLISH_TOKEN" ]; then echo "PUBLISH_TOKEN 없음 → 건너뜀"; echo "pmap=0" >> "$GITHUB_OUTPUT"; echo "house=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          rm -rf /tmp/chk
+          git clone -q --depth 1 --filter=blob:none --no-checkout -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/chk
+          HAVE_PMAP=0; git -C /tmp/chk cat-file -e HEAD:data/pmap/index.json 2>/dev/null && git -C /tmp/chk cat-file -e HEAD:data/pmap/d/index.json 2>/dev/null && HAVE_PMAP=1
+          HAVE_TA=0; git -C /tmp/chk show HEAD:data/house/11110.json 2>/dev/null | grep -q '"ta"' && HAVE_TA=1
+          echo "공개 저장소 지금: 지도 자료 $([ $HAVE_PMAP = 1 ] && echo 있음 || echo 없음) · 단독·다가구 새 칸 $([ $HAVE_TA = 1 ] && echo 있음 || echo 없음)"
+          if [ "$EV" = "workflow_dispatch" ]; then
+            P="${IN_PMAP:-1}"
+            case "${IN_HOUSE:-auto}" in 1) H=1 ;; 0) H=0 ;; *) H=$([ $HAVE_TA = 1 ] && echo 0 || echo 1) ;; esac
+          else
+            P=$([ $HAVE_PMAP = 1 ] && echo 0 || echo 1)
+            H=$([ $HAVE_TA = 1 ] && echo 0 || echo 1)
+          fi
+          # 단독·다가구를 새로 만들면 지도 단독·다가구 동 자료도 같은 판으로 다시 만든다
+          [ "$H" = 1 ] && P=1
+          echo "이번 실행: 지도 자료 $([ $P = 1 ] && echo 만듦 || echo 안 만듦) · 단독·다가구 새 칸 $([ $H = 1 ] && echo 만듦 || echo 안 만듦)"
+          echo "pmap=$P" >> "$GITHUB_OUTPUT"; echo "house=$H" >> "$GITHUB_OUTPUT"
+
+      - name: 단독·다가구 원자료만 받기 (이 저장소 data/sh_trade·sh_rent — 재수집 없음)
+        if: steps.need.outputs.house == '1'
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            data/sh_trade/
+            data/sh_rent/
+            data/manifest_sh_trade.json
+            data/manifest_sh_rent.json
+            data/sgg_codes.json
+
+      - name: 엔진 불러오기 (비공개 저장소)
+        if: steps.need.outputs.pmap == '1'
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git clone -q --depth 1 "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-engine.git" /tmp/engine
+          echo "엔진 $(git -C /tmp/engine rev-parse --short HEAD)"
+          test -f /tmp/engine/scripts/pmap.py || { echo "엔진에 scripts/pmap.py 없음 → 중지"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        if: steps.need.outputs.pmap == '1'
+        with:
+          python-version: '3.12'
+      - if: steps.need.outputs.pmap == '1'
+        run: pip install -q requests numpy
+
+      - name: 지도 자료의 재료(공개 자료) 받기 — price·rent·offi·villa·house 폴더만
+        if: steps.need.outputs.pmap == '1'
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          rm -rf /tmp/src
+          git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/src
+          cd /tmp/src && git sparse-checkout set --no-cone /data/price/ /data/rent/ /data/offi/ /data/villa/ /data/house/
+          echo "공개 자료 $(git rev-parse --short HEAD) 받음"; du -sh data/* || true
+
+      - name: 단독·다가구 새 칸 만들기 (engine volume_feed.py — 최근 2년 매매 전부 ta·수집 범위 c2)
+        if: steps.need.outputs.house == '1'
+        env:
+          JDJ_DATA: ${{ github.workspace }}/data
+        run: |
+          rm -rf /tmp/vf && mkdir -p /tmp/vf
+          python /tmp/engine/scripts/volume_feed.py /tmp/vf
+          OLD=$(python -c "import json;print(len(json.load(open('/tmp/src/data/house/index.json')).get('g') or {}))" 2>/dev/null || echo 0)
+          NEW=$(python -c "import json;print(len(json.load(open('/tmp/vf/house/index.json')).get('g') or {}))")
+          echo "단독·다가구 시군구 수: 지금 공개본 $OLD → 새로 만든 것 $NEW"
+          python -c "import json,sys;d=json.load(open('/tmp/vf/house/11110.json'));sys.exit(0 if 'ta' in d and 'c2' in d else 1)" || { echo "새 칸(ta·c2)이 없음 → 단독·다가구는 올리지 않음"; rm -rf /tmp/vf/house; exit 0; }
+          if [ "$NEW" -lt $(( OLD * 95 / 100 )) ]; then echo "새로 만든 시군구 수가 너무 적음 → 단독·다가구는 올리지 않음(직전 공개본 유지)"; rm -rf /tmp/vf/house; exit 0; fi
+          cp -f /tmp/vf/house/*.json /tmp/src/data/house/
+          echo "단독·다가구 새 칸 만듦"
+
+      - name: 지도 자료 만들기 (engine pmap.py — 새 좌표 요청 없음)
+        if: steps.need.outputs.pmap == '1'
+        env:
+          JDJ_DATA: /tmp/engine/data
+        run: |
+          python /tmp/engine/scripts/pmap.py /tmp/src/data
+          for f in index r/index o/index v/index d/index; do test -f /tmp/src/data/pmap/$f.json || { echo "data/pmap/$f.json 이 안 만들어짐 → 중지"; exit 1; }; done
+          N=$(python -c "import json;print(len(json.load(open('/tmp/src/data/pmap/index.json'))['g']))")
+          [ "$N" -ge 200 ] || { echo "아파트 지도 자료 구가 $N곳뿐 → 중지"; exit 1; }
+          echo "지도 자료: 파일 $(find /tmp/src/data/pmap -name '*.json' | wc -l)개 · $(du -sh /tmp/src/data/pmap | cut -f1)"
+
+      - name: 공개 자료 검사 (가중치·계수 등 노하우 유출 검사)
+        if: steps.need.outputs.pmap == '1'
+        run: |
+          rm -rf /tmp/out && mkdir -p /tmp/out
+          cp -r /tmp/src/data/pmap /tmp/out/pmap
+          [ -d /tmp/vf/house ] && cp -r /tmp/vf/house /tmp/out/house || true
+          python /tmp/engine/scripts/public_guard.py /tmp/out --models /tmp/engine/data || { echo "공개 자료 검사 실패 → 올리지 않음"; exit 1; }
+
+      - name: 공개 저장소에 추가 커밋 (data/pmap·data/house 만 — 다른 파일은 그대로, 밀리면 최신본을 다시 받아 재시도)
+        if: steps.need.outputs.pmap == '1'
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          SP="/data/pmap/"; [ -d /tmp/out/house ] && SP="$SP /data/house/"
+          for i in 1 2 3 4 5; do
+            rm -rf /tmp/pub
+            git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/pub
+            cd /tmp/pub && git sparse-checkout set --no-cone $SP
+            rm -rf data/pmap && mkdir -p data && cp -r /tmp/out/pmap data/pmap
+            git add -A data/pmap
+            if [ -d /tmp/out/house ]; then mkdir -p data/house && cp -f /tmp/out/house/*.json data/house/ && git add data/house; fi
+            git diff --cached --stat | tail -1
+            git -c user.name=jangdaejang-bot -c user.email=actions@users.noreply.github.com commit -qm "지도 자료만 다시 만들기 $(date -u +%F)" || { echo "바뀐 것 없음"; exit 0; }
+            git push -q && { echo "공개 저장소로 내보냄 — 1~10분 뒤 https://chrisjangdaejang-ux.github.io/jangdaejang-data/data/pmap/index.json"; exit 0; }
+            echo "올리기 밀림(다른 작업이 먼저 올림) → $i번째, 20초 뒤 다시"; cd /; sleep 20
+          done
+          exit 1
+
+      - name: 결과 요약
+        if: always()
+        run: |
+          {
+            echo "### 지도 자료만 다시 만들기"
+            echo "- 지도 자료: ${{ steps.need.outputs.pmap == '1' && '만듦' || '이미 있어 건너뜀' }}"
+            echo "- 단독·다가구 새 칸: ${{ steps.need.outputs.house == '1' && '만듦' || '이미 있어 건너뜀' }}"
+            echo "- 확인 주소: https://chrisjangdaejang-ux.github.io/jangdaejang-data/data/pmap/index.json"
+          } >> "$GITHUB_STEP_SUMMARY"
