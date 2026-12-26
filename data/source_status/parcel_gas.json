@@ -1,1 +1,1 @@
-{"k":"parcel_gas","status":"failed","reason":"브이월드 접속 안 됨(http 502) — 사전 확인에서 멈춤","at":"2026-12-26T14:44","wf":"필지 공적 자료 전국 모으기 (매시간)","run":"51904600250","every_h":24,"label":"필지 4종 전국 모으기(브이월드 — 구글 서버 중계)","screens":"내 비서 parcel_info·필지 카드(#316)","calls":1,"n":0}
+{"k":"parcel_gas","status":"failed","reason":"브이월드 접속 안 됨(connect) — 사전 확인에서 멈춤","at":"2026-12-26T21:53","wf":"필지 공적 자료 전국 모으기 (매시간)","run":"51950441489","every_h":24,"label":"필지 4종 전국 모으기(브이월드 — 구글 서버 중계)","screens":"내 비서 parcel_info·필지 카드(#316)","calls":1,"n":0}
