@@ -8,10 +8,9 @@ name: 지도 통계 층 요약 만들기
 # 정기 수집과 부딪히지 않게: 정기 수집은 시작할 때 받은 gh-pages 를 끝에 강제로 올려요(git push -f). 그 사이에 올리면 이 파일이 예전 것으로 되돌아가므로,
 #   정기 수집이 돌고 있으면 올리지 않고 끝내요(정기 수집이 끝나면 workflow_run 으로 다시 돌아요). 같은 이름표(concurrency)도 따로 써서 정기 수집 대기열을 건드리지 않아요.
 # 실패하면 올리지 않음(직전 공개본 그대로). 이 작업은 강제 push 를 쓰지 않음. 추가 API 비용 없음(공개 파일만 읽음).
+# 2026-12-26 대표 승인 22:31: 정기 수집('실거래 수집 및 사이트 갱신')이 내보내기 직전에 같은 생성기로 maplayers.json 을 만들어 함께 올림(update.yml '지도 통계 층 요약').
+#   그래서 정기 수집이 끝날 때 다시 도는 workflow_run 은 뺌. 이 파일은 하루 한 번 예비·수동 실행용 — 정기 수집이 돌고 있으면 최대 30분 기다렸다가 올림.
 on:
-  workflow_run:
-    workflows: ['실거래 수집 및 사이트 갱신']
-    types: [completed]
   schedule:
     - cron: '23 21 * * *'
   workflow_dispatch:
@@ -24,7 +23,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - name: 정기 수집이 돌고 있으면 쉬기
         id: busy
@@ -34,7 +33,11 @@ jobs:
           n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --status in_progress --json databaseId --jq 'length' 2>/dev/null || echo 0)
           q=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --status queued --json databaseId --jq 'length' 2>/dev/null || echo 0)
           echo "정기 수집 진행 중 $n · 대기 $q"
-          if [ "${n:-0}" != "0" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "정기 수집이 끝나면 다시 돌아요 — 이번에는 올리지 않음"; else echo "skip=0" >> "$GITHUB_OUTPUT"; fi
+          for i in 1 2 3 4 5 6; do                         # 진행 중이면 5분씩 최대 30분 기다림(정기 수집이 끝나며 maplayers 도 같이 올리므로 그 뒤에는 다시 확인만)
+            [ "${n:-0}" = "0" ] && break
+            sleep 300; n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --status in_progress --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          done
+          if [ "${n:-0}" != "0" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "정기 수집이 계속 돌고 있음 — 그 실행이 끝날 때 지도 층도 같이 올려요"; else echo "skip=0" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v4
         if: steps.busy.outputs.skip == '0'
         with:

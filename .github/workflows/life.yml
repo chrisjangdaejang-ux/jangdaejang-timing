@@ -9,8 +9,8 @@ on:
         description: 'probe(접속만 확인) 또는 fetch(받기)'
         default: 'fetch'
       only:
-        description: '받을 것(쉼표): zone,aca,hos,park'
-        default: 'zone,aca,hos,park'
+        description: '받을 것(쉼표): zone,aca,hos,park,univ,school_std'
+        default: 'zone,aca,hos,park,univ,school_std'   # 대학교 좌표·초중등학교 위치 표준데이터 매월 기본(대표 승인 12/26 22:31)
   schedule:
     - cron: '41 19 5 * *'
 permissions:
@@ -40,7 +40,7 @@ jobs:
           LIFE_WORKERS: '6'                             # 주소 찾기 동시 요청 수
         run: |
           if [ "${{ github.event.inputs.mode }}" = "probe" ]; then python scripts/life.py probe; exit 0; fi
-          python -u scripts/life.py fetch --only "${{ github.event.inputs.only || 'zone,aca,hos,park' }}" 2>&1 | tee /tmp/life.log
+          python -u scripts/life.py fetch --only "${{ github.event.inputs.only || 'zone,aca,hos,park,univ,school_std' }}" 2>&1 | tee /tmp/life.log
       - name: 엔진 데이터 저장 (비공개 저장소)
         if: always() && github.event.inputs.mode != 'probe'
         run: |

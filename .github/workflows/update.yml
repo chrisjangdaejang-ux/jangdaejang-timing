@@ -2,12 +2,15 @@ name: 실거래 수집 및 사이트 갱신
 
 on:
   schedule:
-    - cron: '21 */6 * * *'   # 6시간마다(하루 4번). 한 번 실행이 2~3시간 걸려 3시간 간격이면 겹침 — API 한도는 DAILY_CAP로 관리
+    - cron: '21 */6 * * *'   # 6시간마다(하루 4번) — 예비. 한 번 실행이 4~5시간이라 예약이 빠지거나 밀림 → 끝날 때 다음 실행을 바로 이어 검(맨 끝 '다음 실행 잇기', 대표 승인 12/26 22:31)
   workflow_dispatch:            # Actions 탭에서 수동 실행 가능
     inputs:
       max_minutes:
         description: '수집에 쓸 최대 시간(분)'
         default: '120'
+      chain_n:
+        description: '이어 걸린 횟수(자동으로 채움 — 손으로 실행할 때는 비워 두세요)'
+        default: '0'
 
 env:
   PYTHONUNBUFFERED: '1'          # 진행 기록을 바로바로 출력
@@ -16,6 +19,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: write                 # 끝날 때 다음 실행을 workflow_dispatch 로 걸기('다음 실행 잇기')
 
 concurrency:
   group: update
@@ -427,6 +431,19 @@ jobs:
             && (cd /tmp/wprev && git sparse-checkout set --no-cone /data/weekly/) && [ -d /tmp/wprev/data/weekly ] \
             && rm -rf site/data/weekly && cp -r /tmp/wprev/data/weekly site/data/weekly && echo "주간 실거래 동향 최신본 유지" || echo "주간 실거래 동향 없음"
 
+      - name: 지도 통계 층 요약 (maplayers.json — 이번에 만든 site/data 로 바로, map_layers.yml 과 같은 calc 생성기 · 대표 승인 12/26 22:31)
+        # 예전에는 map_layers.yml 이 따로 올렸는데 정기 수집과 겹치면 늘 올리지 않고 끝남 → 내보내기에 같이 넣음. 실패하면 직전 공개본(site/data 에 이미 있음) 그대로
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          rm -rf /tmp/calc && git clone -q --depth 1 --filter=blob:none --sparse https://github.com/chrisjangdaejang-ux/jangdaejang-calc.git /tmp/calc \
+            && (cd /tmp/calc && git sparse-checkout set --no-cone /assets/ /tools/map-layers-build.js) || { echo "생성기 받기 실패 — 직전 지도 층 유지"; exit 0; }
+          (cd /tmp/calc && node tools/map-layers-build.js --base "$GITHUB_WORKSPACE/site/data" --today "$(TZ=Asia/Seoul date +%F)" --out /tmp/maplayers.json) || { echo "지도 층 만들기 실패 — 직전 것 유지"; exit 0; }
+          node -e "const d=JSON.parse(require('fs').readFileSync('/tmp/maplayers.json','utf8')); const n=Object.keys(d.g||{}).length; console.log('시·군·구', n, '시·도', Object.keys(d.sd||{}).length); if (n < 200) process.exit(1)" || { echo "시·군·구가 너무 적어 쓰지 않음 — 직전 것 유지"; exit 0; }
+          mkdir -p /tmp/mlchk/region && cp /tmp/maplayers.json /tmp/mlchk/region/maplayers.json
+          python scripts/public_guard.py /tmp/mlchk || { echo "공개 자료 검사에 걸려 쓰지 않음 — 직전 것 유지"; exit 0; }
+          mkdir -p site/data/region && cp /tmp/maplayers.json site/data/region/maplayers.json && echo "지도 통계 층 요약 넣음"
+
       - name: 공개 사이트로 내보내기 (결과 파일만, jangdaejang-data 저장소)
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
@@ -449,3 +466,24 @@ jobs:
       - id: deploy
         continue-on-error: true            # 비공개 전환 후에는 이 저장소 Pages가 꺼지므로 실패해도 무시
         uses: actions/deploy-pages@v4
+
+      - name: 다음 실행 잇기 (끝나면 바로 다음 갱신 — 대표 승인 12/26 22:31)
+        # 안전장치: ① 저장소 변수 UPDATE_CHAIN=0 이면 끔 ② 다른 갱신이 이미 대기·진행 중이면 걸지 않음(예약이 대기열에 있으면 그게 이어 감)
+        #   ③ 이번 실행이 60분 안에 끝났으면(앞 단계 고장 등) 걸지 않음 — 빠르게 도는 무한 반복 막기, 6시간 예약이 다시 시작
+        #   ④ 이어 건 횟수 12번(약 2~3일)마다 한 번 멈춤 → 다음 6시간 예약이 새로 시작(횟수 0부터) ⑤ 동시 실행은 위 concurrency(group: update)가 막음
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHAIN: ${{ vars.UPDATE_CHAIN || '1' }}
+          CHAIN_N: ${{ github.event.inputs.chain_n || '0' }}
+          STARTED: ${{ github.run_started_at || '' }}
+          MAXM: ${{ vars.TRADE_MAX_MINUTES || '120' }}
+        run: |
+          [ "$CHAIN" = "0" ] && { echo "UPDATE_CHAIN=0 → 잇지 않음"; exit 0; }
+          s=$(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json startedAt --jq .startedAt 2>/dev/null || echo "$STARTED")
+          el=$(( $(date -u +%s) - $(date -u -d "${s:-now}" +%s 2>/dev/null || date -u +%s) ))
+          [ "$el" -lt 3600 ] && { echo "이번 실행 $((el / 60))분 — 너무 짧아 잇지 않음(6시간 예약이 이어 감)"; exit 0; }
+          [ "${CHAIN_N:-0}" -ge 12 ] && { echo "이어 건 횟수 $CHAIN_N — 쉬고 6시간 예약으로"; exit 0; }
+          o=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --limit 20 --json databaseId,status --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID) | select(.status==\"queued\" or .status==\"in_progress\" or .status==\"pending\" or .status==\"waiting\" or .status==\"requested\")] | length" 2>/dev/null || echo 1)
+          [ "${o:-1}" != "0" ] && { echo "다른 갱신 $o개 대기·진행 중 → 잇지 않음"; exit 0; }
+          gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main -f chain_n=$(( ${CHAIN_N:-0} + 1 )) -f max_minutes="$MAXM" && echo "다음 실행 걸음(이어 건 횟수 $(( ${CHAIN_N:-0} + 1 )))" || echo "다음 실행 걸기 실패 — 6시간 예약이 이어 감"
