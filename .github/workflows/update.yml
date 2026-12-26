@@ -148,7 +148,7 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}   # 공공 좌표(행안부)가 없는 필지만 임시 좌표(대표 결정 2026-11-22). 되돌리기: 저장소 변수 ESTBLD_PUB_SRC=juso
           ESTBLD_PUB_SRC: ${{ vars.ESTBLD_PUB_SRC || 'juso,geo' }}
-          CALL_BUDGET: '2000'
+          CALL_BUDGET: '6000'   # 전국 건축물대장(표제부) 수집 속도 3배 — 운영계정 무료 한도 안(대표 승인 12/26 09:05). 엔진 ESTBLD_TOTAL_MIN(40분)이 시간 넘지 않게 끊음
           ESTBLD_MAX_MIN: '25'
         run: |
           if [ ! -d engine/data ]; then echo "엔진 저장소 없음 → 통건물 추정 위치 건너뜀(지번 파일을 공개 저장소에 두지 않기 위해)"; exit 0; fi
