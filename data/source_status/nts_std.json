@@ -1,1 +1,1 @@
-{"k":"nts_std","status":"failed","reason":"\"There is no item named '[Content_Types].xml' in the archive\"","at":"2026-12-26T09:11","wf":"실거래 수집 및 사이트 갱신","run":"51840738265","every_h":720}
+{"k":"nts_std","status":"failed","reason":"열 못 찾음: 상가건물번호,상가종류코드,고시일자,법정동코드,특수지코드,번지,호,상가건물블록주소","at":"2026-12-26T13:12","wf":"실거래 수집 및 사이트 갱신","run":"51861210204","every_h":720}
