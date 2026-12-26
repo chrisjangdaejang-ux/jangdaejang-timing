@@ -1,0 +1,62 @@
+name: 필지 공적 자료 전국 모으기 (매시간)
+# 개별공시지가 → 개별주택가격 → 토지특성을 시군구별로 이어 받는다(engine scripts/parcel_bulk.py, 대표 결정 2026-12-12 07:08 '자동으로').
+# 브이월드는 GitHub 서버에서 막혀서 구글 서버(Apps Script action=parcelBulk, 토큰 BRIEF_PULL_TOKEN)가 한 쪽(1,000필지)씩 대신 받아 준다.
+# 한 번 실행 최대 PARCEL_CALLS(기본 400)번 · 40분 — 하루 약 9,600번(구글 서버 하루 외부 호출 한도 안). 받은 것은 data/parcel/ 에 PNU 열쇠 공시 값만.
+# 비용(12/12 확인): jangdaejang-timing 은 공개(public) 저장소 — GitHub 표준 실행기 사용 시간은 공개 저장소에서 무료(0원).
+#   예상 사용 시간: 브이월드가 될 때 하루 24번 × 약 42분 ≈ 월 30,000분(공개라 0원) · 안 될 때는 사전 확인 1건 뒤 바로 끝나 24번 × 약 1분 ≈ 월 720분.
+#   저장소를 비공개로 바꾸면 무료 한도(월 2,000분)를 넘으므로 그 전에 이 파일을 끄거나(아래 cron 줄 앞에 #) 'cron: 13 */6 * * *'·PARCEL_MINUTES 10 으로 줄일 것.
+# 브이월드가 안 되면(scripts/parcel_bulk.py 사전 확인) 1건만 묻고 바로 끝 — 상태 data/source_status/parcel_gas.json 에 이유.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '13 */2 * * *'   # 2시간마다 — 구글 서버 하루 외부 호출 한도를 AI 비서·지도 조회와 나눠 쓰기 위해(대표 승인 12/26 09:05)
+permissions:
+  contents: write
+concurrency:
+  group: parcel-bulk
+  cancel-in-progress: false
+jobs:
+  bulk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      PYTHONUNBUFFERED: '1'
+      BRIEF_API: ${{ vars.BRIEF_API_URL || 'https://script.google.com/macros/s/AKfycbyFwqwleAfwHoVSfWHyFVnszvc0fCjsG-WcEVkxRqUz_FmmL4bL-RymfPc3Eh_aNcrRpQ/exec' }}
+      PARCEL_CALLS: ${{ vars.PARCEL_CALLS || '400' }}
+      PARCEL_MINUTES: ${{ vars.PARCEL_MINUTES || '40' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            data/parcel
+            data/sgg_codes.json
+            data/bjd_all.json
+            data/source_status
+      - name: 엔진 불러오기 (비공개 저장소, 스크립트만)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-engine.git" engine
+          cd engine && git sparse-checkout set scripts && cd ..
+          cp -r engine/scripts ./scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 받기
+        env:
+          BRIEF_PULL_TOKEN: ${{ secrets.BRIEF_PULL_TOKEN }}
+        run: |
+          pip install -q requests
+          python scripts/parcel_bulk.py gas
+      - name: 저장 (data/parcel 과 상태만)
+        if: always()
+        run: |
+          git config user.name "jangdaejang-bot"; git config user.email "actions@users.noreply.github.com"
+          git add -A data/parcel data/source_status/parcel_gas.json 2>/dev/null || true
+          git diff --cached --quiet && { echo "바뀐 것 없음"; exit 0; }
+          git commit -qm "필지 공적 자료 $(TZ=Asia/Seoul date +%F-%H)"
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase -X theirs origin main && git push -q origin HEAD:main && { echo "올림"; exit 0; }
+            sleep $((i * 10))
+          done
+          echo "::error::올리지 못함"; exit 1
