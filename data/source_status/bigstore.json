@@ -1,1 +1,1 @@
-{"k":"bigstore","status":"ok","reason":"","at":"2026-12-21T07:42","wf":"실거래 수집 및 사이트 갱신","run":"50667510967","every_h":168,"label":"행정안전부 생활_대규모점포(대형마트·백화점)","screens":"단지 상세 학군·생활 칸 대형마트·백화점 거리","calls":28,"done":890,"last_ok":"2026-12-21T07:42"}
+{"k":"bigstore","status":"failed","reason":"오류: HTTPSConnectionPool(host='apis.data.go.kr', port=443): Read timed out. (read timeout=25)","at":"2026-12-28T04:07","wf":"실거래 수집 및 사이트 갱신","run":"52115765683","every_h":6,"label":"행정안전부 생활_대규모점포(대형마트·백화점)","screens":"단지 상세 학군·생활 칸 대형마트·백화점 거리","calls":24,"last_ok":"2026-12-21T07:42"}
