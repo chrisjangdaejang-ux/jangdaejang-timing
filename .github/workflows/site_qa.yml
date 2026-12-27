@@ -22,7 +22,7 @@ concurrency:
 jobs:
   qa:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100               # 계산·문구 검사만 약 46분 + 화면 여정 → 60분이면 시간 초과로 취소되고 결과가 안 남아 매시 다시 돎(2026-12-27)
     steps:
       - uses: actions/checkout@v4
         with:
