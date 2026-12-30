@@ -11,7 +11,7 @@ concurrency:
   group: master-bld
   cancel-in-progress: true
 env:
-  ENGINE_SHA: 2c9cc8d34271f8d23a38fa5da43802615d7738ea
+  ENGINE_SHA: c1fdbda23afbd829bf0ac3c71a2a3d951d9cee6e
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,7 +28,7 @@ jobs:
         run: |
           git init -q engine && cd engine
           git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
-          git checkout -q FETCH_HEAD -- scripts/master_bld.py data/emd_center.json data/master_src.json && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
+          git checkout -q FETCH_HEAD -- scripts/master_bld.py data/master_src.json && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
       - &py
         uses: actions/setup-python@v5
         with:
