@@ -1,0 +1,86 @@
+name: 전국 건물 기본 자료 만들기 (시험 — 공개하지 않음)
+# 대표 승인 2026-12-30 22:31(자동 작업 추가 · 원본 폴더 잠깐 공개). engine PR #603 · 지시 #508.
+# 원본: 국토교통부 GIS건물통합정보 2026-12-09(시·도 16개, CC BY). 지금은 만들고 세기만 함 — 서비스·R2·gh-pages 에 올리지 않음(결과는 아티팩트 5일).
+# main 에 넣지 않고 이 가지에 올릴 때만 돈다. 공개 저장소라 실행 시간 비용 0원.
+on:
+  push:
+    branches: [claude/master-bld-run]
+permissions:
+  contents: read
+concurrency:
+  group: master-bld
+  cancel-in-progress: true
+env:
+  ENGINE_SHA: 128e616e00aa5181d6b07f19f22a8880a6c1db13
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        sido: ['11', '12', '26', '27', '28', '30', '31', '36', '41', '43', '44', '47', '48', '50', '51', '52']
+    steps:
+      - &engine
+        name: 엔진 불러오기 (비공개 저장소, 정한 판만)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git init -q engine && cd engine
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
+          git checkout -q FETCH_HEAD -- scripts/master_bld.py data/emd_center.json data/master_src.json && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
+      - &py
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - &pip
+        run: pip install -q pyshp pyproj
+      - name: 받기
+        run: python engine/scripts/master_bld.py fetch engine/data/master_src.json ${{ matrix.sido }} src
+      - name: 만들기
+        run: |
+          python engine/scripts/master_bld.py build src out
+          du -sh out/t out/s; tar cf out.tar out
+      - name: 못 올린 건물의 까닭
+        if: always()
+        run: |
+          [ -f out/lost.json ] && python -c "import json,collections as c; d=json.load(open('out/lost.json')); print(len(d), c.Counter(x[2] for x in d).most_common()); print(c.Counter((x[2],x[3]) for x in d).most_common(15))" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bld-${{ matrix.sido }}
+          path: out.tar
+          compression-level: 0
+          retention-days: 5
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - *engine
+      - *py
+      - *pip
+      - uses: actions/download-artifact@v4
+        with:
+          path: in
+      - name: 합치고 전국 관문
+        run: |
+          for d in in/*; do tar xf $d/out.tar -C $d && rm $d/out.tar; done
+          python engine/scripts/master_bld.py merge all in/*/out
+          echo "지도 칸 $(find all/t -type f | wc -l)개"; du -sh all/t all/s; find all/t -type f -printf '%s\n' | sort -n | tail -3
+          python - <<'P' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, collections as c
+          d = json.load(open('all/count.json')); S = c.defaultdict(c.Counter)
+          for g, v in d['sgg'].items(): S[g[:2]].update(v); S['전국'].update(v)
+          print('| 시·도 | 원본 | 등록 | 못 올림·제외 |\n|---|---|---|---|')
+          for k, v in sorted(S.items()): print(f"| {k} | {v['src']:,} | {v['ok']:,} | " + ', '.join(f'{a[2:]} {n:,}' for a, n in v.items() if a.startswith('x:')) + ' |')
+          print('\n유형:', {a[3:]: n for a, n in S['전국'].items() if a.startswith('ok:')}); print('참고:', {a: n for a, n in S['전국'].items() if a.startswith('ok_')})
+          P
+          python engine/scripts/master_bld.py gate all
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bld-count
+          path: |
+            all/count.json
+            all/lost.json
+          retention-days: 14
