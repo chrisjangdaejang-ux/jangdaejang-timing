@@ -54,9 +54,11 @@ jobs:
         name: 공개 도우미 (최신 공개본 위에 이번에 바꾼 파일만 얹음 — 남이 올린 자료를 되돌리지 않음)
         run: |
           cat > /tmp/pub.py <<'PY'
-          """공개 저장소로 내보내기 — 최신 공개본 위에 '이번 실행이 바꾼 파일'만 얹음(ChatGPT 12/31: 그사이 다른 작업이 올린 자료를 되돌리지 않게).
-          base = 이 실행이 시작할 때 받은 공개본(/tmp/prev), mine = site/data. 올리는 순간 남이 또 올렸으면 거절되고(lease) 최신본을 다시 받아 반복."""
-          import filecmp, os, shutil, subprocess, sys
+          """공개 저장소로 내보내기 — 최신 공개본 위에 '이번 실행만 바꾼 파일'만 얹음(ChatGPT 12/31: 그사이 다른 작업이 올린 자료를 되돌리지 않게).
+          base = 이 실행이 시작할 때 받은 공개본(/tmp/prev), mine = site/data, latest = 지금 공개본. 파일마다
+            나만 바꿈 → 내 것 · 남만 바꿈 → 최신본 · 둘 다 바꿈 → 최신본을 두고 '겹침'으로 알림(다음 실행이 그 최신본에서 다시 만듦) · 나만 지움 → 지움(한 폴더에서 너무 많으면 지우지 않음).
+          base 를 못 받았으면 누가 바꿨는지 알 수 없어 올리지 않음. 올리는 순간 남이 또 올렸으면 거절되고(lease) 최신본을 다시 받아 반복."""
+          import collections, filecmp, os, shutil, subprocess, sys, time
           URL, BASE, MINE, MSG = sys.argv[1:5]; KEEP = ('brief/', 'weekly/')      # 이 갱신이 만들지 않는 자료 — 언제나 최신 공개본 것
           def files(d): return {os.path.relpath(os.path.join(r, f), d) for r, _, fs in os.walk(d) for f in fs} if os.path.isdir(d) else set()
           def same(a, b): return os.path.exists(a) == os.path.exists(b) and (not os.path.exists(a) or filecmp.cmp(a, b, shallow=False))
@@ -64,24 +66,39 @@ jobs:
               if os.path.exists(a): os.makedirs(os.path.dirname(b), exist_ok=True); shutil.copyfile(a, b)
               elif os.path.exists(b): os.remove(b)
           def git(*a, **k): return subprocess.run(['git', *a], capture_output=True, text=True, **k)
+          def note(s):
+              print('::warning::' + s)
+              with open(os.environ.get('GITHUB_STEP_SUMMARY') or os.devnull, 'a') as f: f.write('- ' + s + '\n')
+          if not files(BASE): sys.exit('시작할 때 공개본을 못 받아 무엇이 바뀌었는지 알 수 없음 → 내보내지 않음(직전 공개본 유지)')
+          if not files(MINE): sys.exit('내보낼 자료가 비어 있음 → 내보내지 않음(직전 공개본 유지)')
+          both = set()
           for n in range(1, 6):
               shutil.rmtree('/tmp/latest', ignore_errors=True)
-              if git('clone', '-q', '--depth', '1', '-b', 'gh-pages', URL, '/tmp/latest').returncode: print('최신 공개본을 못 받음 — 다시', n); continue
-              sha = git('rev-parse', 'HEAD', cwd='/tmp/latest').stdout.strip(); L = '/tmp/latest/data'; took = 0; own = 0
-              for f in sorted(files(L) | files(BASE) | files(MINE)):
+              if git('clone', '-q', '--depth', '1', '-b', 'gh-pages', URL, '/tmp/latest').returncode: print('최신 공개본을 못 받음 — 다시', n); time.sleep(n * 3); continue
+              sha = git('rev-parse', 'HEAD', cwd='/tmp/latest').stdout.strip(); L = '/tmp/latest/data'; took = own = 0
+              fb, fl, fm = files(BASE), files(L), files(MINE); top = lambda f: f.split('/')[0] if '/' in f else ''
+              if not fl: sys.exit('최신 공개본이 비어 있음 → 내보내지 않음')
+              have = collections.Counter(map(top, fb)); gone = collections.Counter(top(f) for f in fb - fm if not f.startswith(KEEP))
+              many = {t for t, c in gone.items() if c > max(20, have[t] * 0.3)}      # 만들기가 도중에 끊겨 폴더가 비었을 수 있음 → 그 폴더는 지우지 않음
+              if many: note('한 번에 너무 많이 지워져 그대로 둔 폴더: ' + ', '.join(f'{t or "맨 위"} {gone[t]}/{have[t]}개' for t in sorted(many)))
+              for f in sorted(fl | fb | fm):
                   l, b, m = (os.path.join(d, f) for d in (L, BASE, MINE))
-                  if f.startswith(KEEP) or (same(m, b) and not same(l, b)): took += not same(l, m); put(l, m)
-                  elif not same(m, l): own += 1
+                  if same(m, l): continue
+                  if f.startswith(KEEP) or same(m, b): took += 1; put(l, m)
+                  elif not same(l, b): both.add(f); took += 1; put(l, m)
+                  elif f not in fm and top(f) in many: put(l, m)
+                  else: own += 1
               shutil.rmtree(BASE, ignore_errors=True); shutil.copytree(L, BASE)      # 다음 시도의 기준 = 방금 합친 최신본
-              print(f'시도 {n}: 다른 작업이 올린 것 {took}개 지킴 · 이번에 바꾼 것 {own}개')
-              if not own: print('바꾼 것이 없어 올리지 않음'); sys.exit(0)
+              print(f'시도 {n}: 다른 작업이 올린 것 {took}개 지킴 · 이번에 바꾼 것 {own}개 · 둘 다 바꿔 최신본을 둔 것 {len(both)}개')
+              if not own: print('바꾼 것이 없어 올리지 않음'); break
               if subprocess.run([sys.executable, 'scripts/public_guard.py', MINE, '--models', 'data']).returncode: sys.exit('공개 자료 검사 실패 → 내보내기 중단(직전 공개본 유지)')
               shutil.rmtree('/tmp/pub', ignore_errors=True); shutil.copytree(os.path.dirname(MINE.rstrip('/')) or '.', '/tmp/pub'); open('/tmp/pub/.nojekyll', 'w').close()
               git('init', '-q', '-b', 'gh-pages', cwd='/tmp/pub'); git('add', '-A', cwd='/tmp/pub')
               if git('-c', 'user.name=jangdaejang-bot', '-c', 'user.email=actions@users.noreply.github.com', 'commit', '-qm', MSG, cwd='/tmp/pub').returncode: sys.exit('묶기 실패')
-              if git('push', '-q', '--force-with-lease=gh-pages:' + sha, URL, 'gh-pages', cwd='/tmp/pub').returncode == 0: print('공개 저장소로 내보냄'); sys.exit(0)
+              if git('push', '-q', '--force-with-lease=gh-pages:' + sha, URL, 'gh-pages', cwd='/tmp/pub').returncode == 0: print('공개 저장소로 내보냄'); break
               print('그사이 다른 작업이 올림 — 최신본으로 다시 합침')
-          sys.exit('다섯 번 모두 올리지 못함(직전 공개본 유지)')
+          else: sys.exit('다섯 번 모두 올리지 못함(직전 공개본 유지)')
+          if both: note(f'다른 작업도 바꿔 최신본을 둔 파일 {len(both)}개(다음 실행이 다시 만듦): ' + ', '.join(sorted(both)[:20]))
           PY
 
       - &engine
@@ -101,11 +118,11 @@ jobs:
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
-          rm -rf /tmp/prev
-          if [ -n "$PUBLISH_TOKEN" ] && git clone -q --depth 1 -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/prev && [ -d /tmp/prev/data ]; then
+          for i in 1 2 3 4 5; do rm -rf /tmp/prev; [ -n "$PUBLISH_TOKEN" ] || break; git clone -q --depth 1 -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/prev && break; echo "직전 공개본 받기 다시 $i"; sleep $((i * 10)); done
+          if [ -d /tmp/prev/data ]; then
             mkdir -p site/data && cp -rn /tmp/prev/data/. site/data/ && echo "직전 공개 데이터 불러옴"
           else
-            echo "직전 공개 데이터 없음 → 새로 생성"
+            echo "::warning::직전 공개본을 못 받음 → 수집·저장은 하고, 공개는 하지 않음(무엇이 바뀌었는지 알 수 없어서)"
           fi
 
       - &py
