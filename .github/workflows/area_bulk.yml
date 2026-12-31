@@ -1,0 +1,26 @@
+name: 전유공용면적 대용량 파일 확인 (시험 — 공개하지 않음)
+# 대표 2027-01-01 08:37 "구글드라이브에 다운로드 받은거 업로드 됐으니 확인해서 진행해". 이 가지에 올릴 때만 돎, main 에 넣지 않음. 서비스·gh-pages·엔진에 쓰지 않음.
+on:
+  push:
+    branches: [claude/area-bulk-run]
+permissions:
+  contents: read
+concurrency:
+  group: area-bulk
+  cancel-in-progress: true
+env:
+  ENGINE_SHA: 844446b82f1b96dae1e0d633a9565b2e5edd2594
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git init -q engine && cd engine
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
+          git checkout -q FETCH_HEAD -- scripts/area_bulk.py data/area_src.json && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
+      - run: df -h . && python3 engine/scripts/area_bulk.py fetch src.zip
+      - run: python3 engine/scripts/area_bulk.py probe src.zip
