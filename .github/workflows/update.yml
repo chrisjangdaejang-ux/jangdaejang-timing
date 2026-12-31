@@ -50,6 +50,40 @@ jobs:
           SH
           chmod +x "$HOME/bin/within"
 
+      - &pubtool
+        name: 공개 도우미 (최신 공개본 위에 이번에 바꾼 파일만 얹음 — 남이 올린 자료를 되돌리지 않음)
+        run: |
+          cat > /tmp/pub.py <<'PY'
+          """공개 저장소로 내보내기 — 최신 공개본 위에 '이번 실행이 바꾼 파일'만 얹음(ChatGPT 12/31: 그사이 다른 작업이 올린 자료를 되돌리지 않게).
+          base = 이 실행이 시작할 때 받은 공개본(/tmp/prev), mine = site/data. 올리는 순간 남이 또 올렸으면 거절되고(lease) 최신본을 다시 받아 반복."""
+          import filecmp, os, shutil, subprocess, sys
+          URL, BASE, MINE, MSG = sys.argv[1:5]; KEEP = ('brief/', 'weekly/')      # 이 갱신이 만들지 않는 자료 — 언제나 최신 공개본 것
+          def files(d): return {os.path.relpath(os.path.join(r, f), d) for r, _, fs in os.walk(d) for f in fs} if os.path.isdir(d) else set()
+          def same(a, b): return os.path.exists(a) == os.path.exists(b) and (not os.path.exists(a) or filecmp.cmp(a, b, shallow=False))
+          def put(a, b):
+              if os.path.exists(a): os.makedirs(os.path.dirname(b), exist_ok=True); shutil.copyfile(a, b)
+              elif os.path.exists(b): os.remove(b)
+          def git(*a, **k): return subprocess.run(['git', *a], capture_output=True, text=True, **k)
+          for n in range(1, 6):
+              shutil.rmtree('/tmp/latest', ignore_errors=True)
+              if git('clone', '-q', '--depth', '1', '-b', 'gh-pages', URL, '/tmp/latest').returncode: print('최신 공개본을 못 받음 — 다시', n); continue
+              sha = git('rev-parse', 'HEAD', cwd='/tmp/latest').stdout.strip(); L = '/tmp/latest/data'; took = 0; own = 0
+              for f in sorted(files(L) | files(BASE) | files(MINE)):
+                  l, b, m = (os.path.join(d, f) for d in (L, BASE, MINE))
+                  if f.startswith(KEEP) or (same(m, b) and not same(l, b)): took += not same(l, m); put(l, m)
+                  elif not same(m, l): own += 1
+              shutil.rmtree(BASE, ignore_errors=True); shutil.copytree(L, BASE)      # 다음 시도의 기준 = 방금 합친 최신본
+              print(f'시도 {n}: 다른 작업이 올린 것 {took}개 지킴 · 이번에 바꾼 것 {own}개')
+              if not own: print('바꾼 것이 없어 올리지 않음'); sys.exit(0)
+              if subprocess.run([sys.executable, 'scripts/public_guard.py', MINE, '--models', 'data']).returncode: sys.exit('공개 자료 검사 실패 → 내보내기 중단(직전 공개본 유지)')
+              shutil.rmtree('/tmp/pub', ignore_errors=True); shutil.copytree(os.path.dirname(MINE.rstrip('/')) or '.', '/tmp/pub'); open('/tmp/pub/.nojekyll', 'w').close()
+              git('init', '-q', '-b', 'gh-pages', cwd='/tmp/pub'); git('add', '-A', cwd='/tmp/pub')
+              if git('-c', 'user.name=jangdaejang-bot', '-c', 'user.email=actions@users.noreply.github.com', 'commit', '-qm', MSG, cwd='/tmp/pub').returncode: sys.exit('묶기 실패')
+              if git('push', '-q', '--force-with-lease=gh-pages:' + sha, URL, 'gh-pages', cwd='/tmp/pub').returncode == 0: print('공개 저장소로 내보냄'); sys.exit(0)
+              print('그사이 다른 작업이 올림 — 최신본으로 다시 합침')
+          sys.exit('다섯 번 모두 올리지 못함(직전 공개본 유지)')
+          PY
+
       - &engine
         name: 엔진 불러오기 (비공개 저장소)
         env:
@@ -425,18 +459,14 @@ jobs:
           python scripts/public_guard.py /tmp/mlchk || { echo "공개 자료 검사에 걸려 쓰지 않음 — 직전 것 유지"; exit 0; }
           mkdir -p site/data/region && cp /tmp/maplayers.json site/data/region/maplayers.json && echo "지도 통계 층 요약 넣음"
 
-      - name: 공개 사이트로 내보내기 (결과 파일만, jangdaejang-data 저장소)
+      - &publish
+        name: 공개 사이트로 내보내기 (결과 파일만, jangdaejang-data 저장소)
+        # 노하우 유출 검사(public_guard)는 도우미 안에서 올리기 직전마다. 걸리면 이 단계 실패 → 직전 공개본 유지
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
           if [ -z "$PUBLISH_TOKEN" ]; then echo "PUBLISH_TOKEN 없음 → 건너뜀"; exit 0; fi
-          # 노하우 유출 검사: 가중치·계수·영향도·기준값·기여도가 하나라도 있으면 내보내지 않음(이 단계 실패 → 아래 Pages 배포도 건너뜀)
-          python scripts/public_guard.py site/data --models data || { echo "공개 자료 검사 실패 → 내보내기 중단(직전 공개본 유지)"; exit 1; }
-          rm -rf /tmp/pub && cp -r site /tmp/pub && touch /tmp/pub/.nojekyll
-          cd /tmp/pub && git init -q -b gh-pages && git add -A
-          git -c user.name=jangdaejang-bot -c user.email=actions@users.noreply.github.com commit -qm "사이트 데이터 $(date -u +%F)"
-          git push -f -q "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" gh-pages
-          echo "공개 저장소로 내보냄"
+          python /tmp/pub.py "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/prev/data site/data "사이트 데이터 $(date -u +%F)"
 
       - uses: actions/configure-pages@v5
         continue-on-error: true
@@ -457,6 +487,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main              # 앞 작업이 방금 저장한 원자료까지
+      - *pubtool
       - *engine
       - *prev
       - *py
@@ -506,49 +537,9 @@ jobs:
           TX_BUDGET_SEC: '1500'          # 25분 넘으면 남은 구는 다음 실행으로(첫 실행은 몇 번에 나눠 채움)
         run: python scripts/r2_upload.py tx site/data 2>&1 | tail -20 || echo "거래 원자료 보관 건너뜀(직전 색인 유지)"
 
-      - name: 새로 만든 것이 있나 (없으면 공개를 다시 하지 않음)
-        id: diff
-        run: |
-          if [ ! -d /tmp/prev/data ]; then echo "직전 공개본을 못 받음 → 다시 공개하지 않음"; echo "go=0" >> "$GITHUB_OUTPUT"; exit 0; fi
-          a=$(find /tmp/prev/data -type f | wc -l); b=$(find site/data -type f | wc -l); echo "파일 직전 $a · 지금 $b"
-          [ "$b" -ge "$a" ] && ! diff -rq /tmp/prev/data site/data > /dev/null && echo "go=1" >> "$GITHUB_OUTPUT" || echo "go=0" >> "$GITHUB_OUTPUT"
       - *save_engine
       - *save_data
-      - name: 모닝 브리핑 최신본 다시 받기 (이 실행 중에 brief.yml 이 올린 data/brief 를 덮어쓰지 않게)
-        if: steps.diff.outputs.go == '1'
-        continue-on-error: true
-        env:
-          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
-        run: |
-          [ -n "$PUBLISH_TOKEN" ] || exit 0
-          rm -rf /tmp/bprev && git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/bprev \
-            && (cd /tmp/bprev && git sparse-checkout set --no-cone /data/brief/) && [ -d /tmp/bprev/data/brief ] \
-            && rm -rf site/data/brief && cp -r /tmp/bprev/data/brief site/data/brief && echo "모닝 브리핑 최신본 유지" || echo "모닝 브리핑 없음"
-
-      - name: 주간 실거래 동향 최신본 다시 받기 (이 실행 중에 weekly.yml 이 올린 data/weekly 를 덮어쓰지 않게)
-        if: steps.diff.outputs.go == '1'
-        continue-on-error: true
-        env:
-          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
-        run: |
-          [ -n "$PUBLISH_TOKEN" ] || exit 0
-          rm -rf /tmp/wprev && git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/wprev \
-            && (cd /tmp/wprev && git sparse-checkout set --no-cone /data/weekly/) && [ -d /tmp/wprev/data/weekly ] \
-            && rm -rf site/data/weekly && cp -r /tmp/wprev/data/weekly site/data/weekly && echo "주간 실거래 동향 최신본 유지" || echo "주간 실거래 동향 없음"
-
-      - name: 공개 사이트로 내보내기 (결과 파일만, jangdaejang-data 저장소)
-        if: steps.diff.outputs.go == '1'
-        env:
-          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
-        run: |
-          if [ -z "$PUBLISH_TOKEN" ]; then echo "PUBLISH_TOKEN 없음 → 건너뜀"; exit 0; fi
-          # 노하우 유출 검사: 가중치·계수·영향도·기준값·기여도가 하나라도 있으면 내보내지 않음(이 단계 실패 → 아래 Pages 배포도 건너뜀)
-          python scripts/public_guard.py site/data --models data || { echo "공개 자료 검사 실패 → 내보내기 중단(직전 공개본 유지)"; exit 1; }
-          rm -rf /tmp/pub && cp -r site /tmp/pub && touch /tmp/pub/.nojekyll
-          cd /tmp/pub && git init -q -b gh-pages && git add -A
-          git -c user.name=jangdaejang-bot -c user.email=actions@users.noreply.github.com commit -qm "사이트 데이터 $(date -u +%F)"
-          git push -f -q "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" gh-pages
-          echo "공개 저장소로 내보냄"
+      - *publish
 
       - name: 다음 실행 잇기 (끝나면 바로 다음 갱신 — 대표 승인 12/26 22:31)
         # 안전장치: ① 저장소 변수 UPDATE_CHAIN=0 이면 끔 ② 다른 갱신이 이미 대기·진행 중이면 걸지 않음(예약이 대기열에 있으면 그게 이어 감)
