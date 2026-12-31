@@ -11,7 +11,7 @@ concurrency:
   group: master-bld
   cancel-in-progress: true
 env:
-  ENGINE_SHA: fcd01438aa1699344c70ac082262e7e8401dab18
+  ENGINE_SHA: 627ffba23fae9e161d61c83164ded0748d8812fb
 jobs:
   build:
     runs-on: ubuntu-latest
