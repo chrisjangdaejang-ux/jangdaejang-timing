@@ -1,1 +1,1 @@
-{"k":"parcel_files_land","status":"failed","reason":"HTTPSConnectionPool(host='www.data.go.kr', port=443): Max retries exceeded with url: /data/15147809/fileData.do (Caused ","at":"2026-12-30T22:48","wf":"실거래 수집 및 사이트 갱신","run":"52696738134","every_h":720}
+{"k":"parcel_files_land","status":"failed","reason":"15147809 내려받기 단서 없음","at":"2026-12-31T09:42","wf":"실거래 수집 및 사이트 갱신","run":"52825414974","every_h":720}
