@@ -1,0 +1,42 @@
+name: 아이폰 앱 시험 빌드 (서명 없음 — 배포하지 않음)
+# 대표 승인 2026-12-31 11:15(아이폰 앱도 지금 함께). 공개 저장소라 맥 실행 시간 비용 0원. 이 가지에 올릴 때만 돌고 main 에 넣지 않음.
+# 앱 코드는 비공개 엔진에서 정한 판만 받고, 코드·빌드 기록 전체는 공개 로그에 찍지 않음(오류 줄만).
+on:
+  push:
+    branches: [claude/ios-build-run]
+permissions:
+  contents: read
+concurrency:
+  group: ios-build
+  cancel-in-progress: true
+env:
+  ENGINE_SHA: d5cf62c9bab6cd64d6d9896e16b5a11b72834d56
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - name: 앱 코드 불러오기
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git init -q e && cd e
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
+          git checkout -q FETCH_HEAD -- app && xcodebuild -version && node -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 부품 받기
+        run: cd e/app && npm ci --silent --no-audit --no-fund && npx cap sync ios 2>&1 | tail -15
+      - name: 빌드(시뮬레이터용, 서명 없음)
+        run: |
+          cd e/app/ios/App && set -o pipefail
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/b.log" 2>&1 && echo "빌드 성공" || { echo "빌드 실패"; grep -E "error:|BUILD FAILED|xcodebuild: " "$RUNNER_TEMP/b.log" | sort -u | head -30 | cut -c1-300; exit 1; }
+      - name: 가상 아이폰에서 설치·열기
+        run: |
+          A=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name '*.app' | head -1); echo "앱 $(du -sh "$A" | cut -f1)"
+          D=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; x=[(k,e['name'],e['udid']) for k,v in d.items() if 'iOS' in k for e in v if e['name'].startswith('iPhone')]; print(sorted(x)[-1][2]); print(sorted(x)[-1][:2],file=sys.stderr)")
+          xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b > /dev/null; xcrun simctl install "$D" "$A" && echo "통과 설치"
+          for i in 1 2 3; do xcrun simctl terminate "$D" com.zipyebo.app 2>/dev/null; P=$(xcrun simctl launch "$D" com.zipyebo.app | awk '{print $2}'); sleep 25; ps -p "$P" > /dev/null && echo "통과 열기 $i/3" || echo "실패 열기 $i/3 (25초 안에 꺼짐)"; done
+          xcrun simctl io "$D" screenshot --type=png "$RUNNER_TEMP/s.png" 2>/dev/null; sips -Z 620 -s format jpeg -s formatOptions 45 "$RUNNER_TEMP/s.png" --out "$RUNNER_TEMP/s.jpg" > /dev/null; echo "사진시작"; base64 -i "$RUNNER_TEMP/s.jpg"; echo "사진끝"
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i app | head
