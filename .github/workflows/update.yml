@@ -34,17 +34,20 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: 시간 지킴이 (수집이 길어져도 공개할 시간을 남김 — 대표 승인 12/31 11:15)
+      - &guard
+        name: 시간 지킴이 (수집이 길어져도 공개할 시간을 남김 — 대표 승인 12/31 11:15)
         # 12/31 두 번 연속 수집이 5시간 30분 한도를 다 써서 공개 단계가 통째로 건너뛰어짐. within C 명령 = 수집 마감(시작 215분)까지만, within P 명령 = 공개 전 만들기 마감(300분)까지만.
         # 마감에 걸리면 받은 데까지만 쓰고 성공(0)으로 넘어감 — 수집기는 모두 다음 실행에서 이어 받음. 명령이 스스로 실패하면 그 실패는 그대로 넘김
         run: |
           echo "T0=$(date +%s)" >> "$GITHUB_ENV"; mkdir -p "$HOME/bin"; echo "$HOME/bin" >> "$GITHUB_PATH"
           cat > "$HOME/bin/within" <<'SH'
           #!/bin/bash
-          case "$1" in C) lim=${COLLECT_MIN:-215};; P) lim=${PREPARE_MIN:-300};; *) echo "within C|P 명령" >&2; exit 2;; esac; shift
-          left=$(( T0 + lim * 60 - $(date +%s) )); s=${GITHUB_STEP_SUMMARY:-/dev/null}
+          # C·P = 마감 있음, X = 마감 없이 기록만. 끊기거나 실패한 때를 ~/incomplete.txt 에 적음 → 공개 도우미가 그 사이에 손댄 자료 묶음은 올리지 않음
+          case "$1" in C) lim=${COLLECT_MIN:-215};; P) lim=${PREPARE_MIN:-300};; X) lim=100000;; *) echo "within C|P|X 명령" >&2; exit 2;; esac; shift
+          left=$(( T0 + lim * 60 - $(date +%s) )); s=${GITHUB_STEP_SUMMARY:-/dev/null}; b=$(date +%s)
           if [ "$left" -lt 60 ]; then echo "[시간 지킴이] 마감 ${lim}분이 지나 건너뜀: $*" | tee -a "$s"; exit 0; fi
           timeout -s INT -k 90 "$left" "$@"; rc=$?
+          [ $rc = 0 ] || echo "$b $(date +%s) $*" >> "$HOME/incomplete.txt"
           if [ $(( T0 + lim * 60 - $(date +%s) )) -le 0 ] && { [ $rc = 124 ] || [ $rc = 137 ]; }; then echo "[시간 지킴이] 마감 ${lim}분에서 멈춤(받은 데까지 씀): $*" | tee -a "$s"; exit 0; fi
           exit $rc
           SH
@@ -54,12 +57,13 @@ jobs:
         name: 공개 도우미 (최신 공개본 위에 이번에 바꾼 파일만 얹음 — 남이 올린 자료를 되돌리지 않음)
         run: |
           cat > /tmp/pub.py <<'PY'
-          """공개 저장소로 내보내기 — 최신 공개본 위에 '이번 실행만 바꾼 파일'만 얹음(ChatGPT 12/31: 그사이 다른 작업이 올린 자료를 되돌리지 않게).
-          base = 이 실행이 시작할 때 받은 공개본(/tmp/prev), mine = site/data, latest = 지금 공개본. 파일마다
-            나만 바꿈 → 내 것 · 남만 바꿈 → 최신본 · 둘 다 바꿈 → 최신본을 두고 '겹침'으로 알림(다음 실행이 그 최신본에서 다시 만듦) · 나만 지움 → 지움(한 폴더에서 너무 많으면 지우지 않음).
-          base 를 못 받았으면 누가 바꿨는지 알 수 없어 올리지 않음. 올리는 순간 남이 또 올렸으면 거절되고(lease) 최신본을 다시 받아 반복."""
-          import collections, filecmp, os, shutil, subprocess, sys, time
-          URL, BASE, MINE, MSG = sys.argv[1:5]; KEEP = ('brief/', 'weekly/')      # 이 갱신이 만들지 않는 자료 — 언제나 최신 공개본 것
+          """공개 저장소로 내보내기 — 최신 공개본 위에 '이번 실행만 바꾼 묶음'만 얹음(ChatGPT 12/31: 그사이 다른 작업이 올린 자료를 되돌리지 않게, 색인과 조각이 어긋나지 않게).
+          묶음 = data 바로 아래 폴더 하나(price·villa …) 또는 맨 위 파일 하나. base = 이 실행이 시작할 때 받은 공개본, mine = site/data, latest = 지금 공개본.
+            나만 바꿈 → 내 묶음 전체 · 남만 바꿈 → 최신 묶음 · 둘 다 바꿈 → 최신 묶음 전체를 두고 알림(다음 실행이 그 최신본에서 다시 만듦)
+          내 묶음이라도 ① 만들던 명령이 끊기거나 실패한 때 손댄 묶음 ② 파일이 전부 사라진 묶음 ③ 읽히지 않는 JSON 이 든 묶음은 최신본을 둠. base 가 없으면 올리지 않음.
+          올리는 순간 남이 또 올렸으면 거절되고(lease) 최신본을 다시 받아 반복."""
+          import filecmp, gzip, json, os, shutil, subprocess, sys, time
+          URL, BASE, MINE, MSG = sys.argv[1:5]; KEEP = ('brief', 'weekly')      # 이 갱신이 만들지 않는 자료 — 언제나 최신 공개본 것
           def files(d): return {os.path.relpath(os.path.join(r, f), d) for r, _, fs in os.walk(d) for f in fs} if os.path.isdir(d) else set()
           def same(a, b): return os.path.exists(a) == os.path.exists(b) and (not os.path.exists(a) or filecmp.cmp(a, b, shallow=False))
           def put(a, b):
@@ -69,27 +73,50 @@ jobs:
           def note(s):
               print('::warning::' + s)
               with open(os.environ.get('GITHUB_STEP_SUMMARY') or os.devnull, 'a') as f: f.write('- ' + s + '\n')
+          def unit(f): return f.split('/')[0]
+          def bad_json(p):
+              try:
+                  if p.endswith('.json'): json.load(open(p, encoding='utf-8'))
+                  elif p.endswith('.json.gz'): json.load(gzip.open(p, 'rt', encoding='utf-8'))
+              except Exception: return True
           if not files(BASE): sys.exit('시작할 때 공개본을 못 받아 무엇이 바뀌었는지 알 수 없음 → 내보내지 않음(직전 공개본 유지)')
           if not files(MINE): sys.exit('내보낼 자료가 비어 있음 → 내보내지 않음(직전 공개본 유지)')
-          both = set()
+          # 만들던 명령이 끊기거나 실패한 때(시간 지킴이 within 이 적음: 시작 끝 명령) → 그 사이에 손댄 묶음. 파일을 지운 것은 폴더의 시각에 남음
+          W = []; lf = os.environ.get('INCOMPLETE', os.path.expanduser('~/incomplete.txt'))
+          if os.path.exists(lf): W = [(float(a), float(b) + 1, c) for a, b, c in (l.rstrip('\n').split(' ', 2) for l in open(lf, encoding='utf-8') if l.strip())]
+          cut = {}
+          for r, _, fs in os.walk(MINE):
+              rel = os.path.relpath(r, MINE)
+              for p, u in [(os.path.join(r, f), unit(os.path.relpath(os.path.join(r, f), MINE))) for f in fs] + ([(r, unit(rel))] if rel != '.' else []):
+                  t = os.path.getmtime(p)
+                  for a, b, c in W:
+                      if a <= t <= b: cut.setdefault(u, c)
+          top_t = os.path.getmtime(MINE); lost_cut = next((c for a, b, c in W if a <= top_t <= b), None)      # 폴더째 사라진 것은 맨 위 폴더 시각에
+          kept = {}
           for n in range(1, 6):
               shutil.rmtree('/tmp/latest', ignore_errors=True)
               if git('clone', '-q', '--depth', '1', '-b', 'gh-pages', URL, '/tmp/latest').returncode: print('최신 공개본을 못 받음 — 다시', n); time.sleep(n * 3); continue
               sha = git('rev-parse', 'HEAD', cwd='/tmp/latest').stdout.strip(); L = '/tmp/latest/data'; took = own = 0
-              fb, fl, fm = files(BASE), files(L), files(MINE); top = lambda f: f.split('/')[0] if '/' in f else ''
+              fb, fl, fm = files(BASE), files(L), files(MINE)
               if not fl: sys.exit('최신 공개본이 비어 있음 → 내보내지 않음')
-              have = collections.Counter(map(top, fb)); gone = collections.Counter(top(f) for f in fb - fm if not f.startswith(KEEP))
-              many = {t for t, c in gone.items() if c > max(20, have[t] * 0.3)}      # 만들기가 도중에 끊겨 폴더가 비었을 수 있음 → 그 폴더는 지우지 않음
-              if many: note('한 번에 너무 많이 지워져 그대로 둔 폴더: ' + ', '.join(f'{t or "맨 위"} {gone[t]}/{have[t]}개' for t in sorted(many)))
-              for f in sorted(fl | fb | fm):
-                  l, b, m = (os.path.join(d, f) for d in (L, BASE, MINE))
-                  if same(m, l): continue
-                  if f.startswith(KEEP) or same(m, b): took += 1; put(l, m)
-                  elif not same(l, b): both.add(f); took += 1; put(l, m)
-                  elif f not in fm and top(f) in many: put(l, m)
-                  else: own += 1
+              G = {}
+              for f in fl | fb | fm: G.setdefault(unit(f), []).append(f)
+              for u, fs in sorted(G.items()):
+                  P = {f: [os.path.join(d, f) for d in (L, BASE, MINE)] for f in fs}
+                  if all(same(m, l) for l, b, m in P.values()): continue
+                  my = [f for f, (l, b, m) in P.items() if not same(m, b)]; his = [f for f, (l, b, m) in P.items() if not same(l, b)]
+                  why = '' if my else '-'
+                  if u in KEEP: why = '-'
+                  elif my and his: why = f'다른 작업도 바꿈(나 {len(my)}·최신 {len(his)}개)'
+                  elif my and u in cut: why = f'만들다 끊기거나 실패함({cut[u][:60]})'
+                  elif my and not any(f in fm for f in fs): why = '파일이 모두 사라짐' + (f'({lost_cut[:60]})' if lost_cut else '')
+                  elif my and any(f in fm and bad_json(P[f][2]) for f in my): why = '읽히지 않는 JSON 이 있음'
+                  if not why: own += len(my); continue
+                  if why != '-': kept[u] = why
+                  took += 1
+                  for l, b, m in P.values(): put(l, m)
               shutil.rmtree(BASE, ignore_errors=True); shutil.copytree(L, BASE)      # 다음 시도의 기준 = 방금 합친 최신본
-              print(f'시도 {n}: 다른 작업이 올린 것 {took}개 지킴 · 이번에 바꾼 것 {own}개 · 둘 다 바꿔 최신본을 둔 것 {len(both)}개')
+              print(f'시도 {n}: 최신본을 둔 묶음 {took}개 · 이번에 바꾼 파일 {own}개 · 내 것을 버린 묶음 {len(kept)}개')
               if not own: print('바꾼 것이 없어 올리지 않음'); break
               if subprocess.run([sys.executable, 'scripts/public_guard.py', MINE, '--models', 'data']).returncode: sys.exit('공개 자료 검사 실패 → 내보내기 중단(직전 공개본 유지)')
               shutil.rmtree('/tmp/pub', ignore_errors=True); shutil.copytree(os.path.dirname(MINE.rstrip('/')) or '.', '/tmp/pub'); open('/tmp/pub/.nojekyll', 'w').close()
@@ -98,7 +125,7 @@ jobs:
               if git('push', '-q', '--force-with-lease=gh-pages:' + sha, URL, 'gh-pages', cwd='/tmp/pub').returncode == 0: print('공개 저장소로 내보냄'); break
               print('그사이 다른 작업이 올림 — 최신본으로 다시 합침')
           else: sys.exit('다섯 번 모두 올리지 못함(직전 공개본 유지)')
-          if both: note(f'다른 작업도 바꿔 최신본을 둔 파일 {len(both)}개(다음 실행이 다시 만듦): ' + ', '.join(sorted(both)[:20]))
+          for u, w in sorted(kept.items()): note(f'data/{u}: 최신 공개본을 그대로 둠 — {w}. 다음 실행이 다시 만듦')
           PY
 
       - &engine
@@ -325,7 +352,7 @@ jobs:
         env:
           WATCH_DIR: ${{ github.workspace }}/engine/data/watch   # 정책·개발사업 수집 장부 → 공개 policy.json·devproj.json 의 checked(화면 기준일·'자료 갱신 지연')
         run: |
-          python scripts/build_site.py > /tmp/build.log 2>&1 && echo "사이트 데이터 생성 완료" || { echo "사이트 데이터 생성 실패 — 비공개 저장소 logs/build.log 확인"; exit 1; }
+          within X python scripts/build_site.py > /tmp/build.log 2>&1 && echo "사이트 데이터 생성 완료" || { echo "사이트 데이터 생성 실패 — 비공개 저장소 logs/build.log 확인"; exit 1; }
 
       - name: 깡통전세 확률 (월 1회 — 자료 끝 달이 바뀐 첫 실행만 다시 계산, 나머지는 비공개 engine/data/kkang/kk_pub.json 재사용 → site/data/rent/kk.json, 세부는 비공개 저장소 logs/kkang.log)
         # 사이트 데이터 생성(rent/ 를 새로 만듦) 뒤에 둬야 함. 공개 파일은 아래 '공개 자료 검사'(public_guard)를 거쳐 내보냄. 실패하면 직전 공개본 그대로
@@ -504,6 +531,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main              # 앞 작업이 방금 저장한 원자료까지
+      - *guard
       - *pubtool
       - *engine
       - *prev
@@ -523,24 +551,24 @@ jobs:
           if [ ! -d engine/data ]; then echo "엔진 저장소 없음 → 신축 현장 건너뜀(주소 파일을 공개 저장소에 두지 않기 위해)"; exit 0; fi
           # 시험 호출 1회: HTTP 상태·resultCode·판정(ok/serviceNotFound=noService/notRegistered/quota)·건수만 Actions 로그에(키·주소 없음)
           python scripts/newbuild.py probe || echo "시험 호출 실패(본 수집은 계속)"
-          python scripts/newbuild.py > /tmp/newbuild.log 2>&1 && echo "신축 현장 단계 끝" || echo "신축 현장 단계 건너뜀 — logs/newbuild.log 확인"
+          within X python scripts/newbuild.py > /tmp/newbuild.log 2>&1 && echo "신축 현장 단계 끝" || echo "신축 현장 단계 건너뜀 — logs/newbuild.log 확인"
 
       - name: 재현 성적표 (매월 기준 월 백테스트 — 자료 끝 달이 바뀐 첫 실행만, 세부는 비공개 저장소 logs/backtest.log)
         timeout-minutes: 90
         continue-on-error: true
-        run: python scripts/backtest_monthly.py > /tmp/backtest.log 2>&1 && echo "재현 성적표 단계 끝" || echo "재현 성적표 실패 — logs/backtest.log 확인"
+        run: within X python scripts/backtest_monthly.py > /tmp/backtest.log 2>&1 && echo "재현 성적표 단계 끝" || echo "재현 성적표 실패 — logs/backtest.log 확인"
 
       - name: 예측 적중 기록 (매월 — 자료 끝 달이 바뀐 첫 실행만, 최근 3년 매달 그때 점수의 6개월·1년·2년 뒤 결과를 묶음 숫자로만 site/data/trackrecord.json, 세부는 비공개 저장소 logs/trackrecord.log)
         # 재현 성적표 단계가 채운 engine/data/bt_cache(기준 월별 그때 점수)를 그대로 씀 → 미래 정보 없음. 상태는 data/source_status/trackrecord.json(감시 schedule_health 'monthly')
         timeout-minutes: 40
         continue-on-error: true
-        run: python scripts/trackrecord.py > /tmp/trackrecord.log 2>&1 && echo "예측 적중 기록 단계 끝" || echo "예측 적중 기록 실패 — logs/trackrecord.log 확인(직전 공개본 유지)"
+        run: within X python scripts/trackrecord.py > /tmp/trackrecord.log 2>&1 && echo "예측 적중 기록 단계 끝" || echo "예측 적중 기록 실패 — logs/trackrecord.log 확인(직전 공개본 유지)"
 
       - name: 예측 스냅숏 (그달 첫 실행만 — 공개 자료 그대로 고정 저장, 이미 있으면 건너뜀·덮어쓰기 없음, 해시는 공개 index.json·track.json)
         # 저장 위치: engine/data/pred_snapshots/YYYY-MM.json + ledger.json → 다음 '엔진 데이터 저장' 단계가 비공개 저장소에 커밋
         timeout-minutes: 10
         continue-on-error: true
-        run: python scripts/track.py snap site/data
+        run: within X python scripts/track.py snap site/data
 
       - name: 거래 원자료 전 연도 보관 (Cloudflare R2 jipyebo-data — 대표 12/20 20:59 승인, engine scripts/r2_upload.py · calc #454)
         # 전 종류(아파트·빌라·오피스텔·단독·상가·건물·공장·토지, 매매·전월세) 개별 거래 연도 파일은 R2 로만(GitHub Pages 용량 한도), Pages 엔 site/data/tx 색인만.
@@ -552,7 +580,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           TX_BUDGET_SEC: '1500'          # 25분 넘으면 남은 구는 다음 실행으로(첫 실행은 몇 번에 나눠 채움)
-        run: python scripts/r2_upload.py tx site/data 2>&1 | tail -20 || echo "거래 원자료 보관 건너뜀(직전 색인 유지)"
+        run: within X python scripts/r2_upload.py tx site/data 2>&1 | tail -20 || echo "거래 원자료 보관 건너뜀(직전 색인 유지)"
 
       - *save_engine
       - *save_data
