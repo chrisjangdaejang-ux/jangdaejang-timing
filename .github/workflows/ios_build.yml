@@ -37,6 +37,6 @@ jobs:
           A=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name '*.app' | head -1); echo "앱 $(du -sh "$A" | cut -f1)"
           D=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; x=[(k,e['name'],e['udid']) for k,v in d.items() if 'iOS' in k for e in v if e['name'].startswith('iPhone')]; print(sorted(x)[-1][2]); print(sorted(x)[-1][:2],file=sys.stderr)")
           xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b > /dev/null; xcrun simctl install "$D" "$A" && echo "통과 설치"
-          for i in 1 2 3; do xcrun simctl terminate "$D" com.zipyebo.app 2>/dev/null; P=$(xcrun simctl launch "$D" com.zipyebo.app | awk '{print $2}'); sleep 25; ps -p "$P" > /dev/null && echo "통과 열기 $i/3" || echo "실패 열기 $i/3 (25초 안에 꺼짐)"; done
+          for i in 1 2 3; do xcrun simctl terminate "$D" com.zipyebo.app 2>/dev/null || true; P=$(xcrun simctl launch "$D" com.zipyebo.app | awk '{print $2}'); sleep 25; ps -p "$P" > /dev/null && echo "통과 열기 $i/3" || echo "실패 열기 $i/3 (25초 안에 꺼짐)"; done
           xcrun simctl io "$D" screenshot --type=png "$RUNNER_TEMP/s.png" 2>/dev/null; sips -Z 620 -s format jpeg -s formatOptions 45 "$RUNNER_TEMP/s.png" --out "$RUNNER_TEMP/s.jpg" > /dev/null; echo "사진시작"; base64 -i "$RUNNER_TEMP/s.jpg"; echo "사진끝"
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i app | head
