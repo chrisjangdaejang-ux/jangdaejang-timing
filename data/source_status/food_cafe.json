@@ -1,1 +1,1 @@
-{"k":"food_cafe","status":"failed","reason":"오류: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))","at":"2026-12-31T10:48","wf":"실거래 수집 및 사이트 갱신","run":"52825414974","every_h":6,"label":"휴게음식점(카페) 인허가(행정안전부 지방행정 인허가)","screens":"상가 상담 — 카페 개업·폐업(44 문서 96번)","calls":4}
+{"k":"food_cafe","status":"partial","reason":"남은 달 18","at":"2026-12-31T14:29","wf":"실거래 수집 및 사이트 갱신","run":"52881884300","every_h":168,"label":"휴게음식점(카페) 인허가(행정안전부 지방행정 인허가)","screens":"상가 상담 — 카페 개업·폐업(44 문서 96번)","calls":30,"done":716}
