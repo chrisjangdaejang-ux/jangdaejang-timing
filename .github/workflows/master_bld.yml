@@ -11,7 +11,7 @@ concurrency:
   group: master-bld
   cancel-in-progress: true
 env:
-  ENGINE_SHA: c1fdbda23afbd829bf0ac3c71a2a3d951d9cee6e
+  ENGINE_SHA: 68e074eac0ee1478eed81637ce0fe6ae9c9ceb31
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -73,7 +73,7 @@ jobs:
           for g, v in d['sgg'].items(): S[g[:2]].update(v); S['전국'].update(v)
           print('| 시·도 | 원본 | 등록 | 못 올림·제외 |\n|---|---|---|---|')
           for k, v in sorted(S.items()): print(f"| {k} | {v['src']:,} | {v['ok']:,} | " + ', '.join(f'{a[2:]} {n:,}' for a, n in v.items() if a.startswith('x:')) + ' |')
-          print('\n유형:', {a[3:]: n for a, n in S['전국'].items() if a.startswith('ok:')}); print('참고:', {a: n for a, n in S['전국'].items() if a.startswith('ok_')}); print('반복 줄에서 다른 칸:', sorted(((n, a[2:]) for a, n in S['전국'].items() if a.startswith('d:')), reverse=True)[:25]); L = json.load(open('all/lost.json')); print('못 올린 곳:', c.Counter((x[2], x[3]) for x in L).most_common(40)); print('먼 섬:', {g: v['ok_먼 섬'] for g, v in d['sgg'].items() if v.get('ok_먼 섬')})
+          print('\n유형:', {a[3:]: n for a, n in S['전국'].items() if a.startswith('ok:')}); print('참고:', {a: n for a, n in S['전국'].items() if a.startswith('ok_')}); print('반복 줄에서 다른 칸:', sorted(((n, a[2:]) for a, n in S['전국'].items() if a.startswith('d:')), reverse=True)[:25]); L = json.load(open('all/lost.json')); print('못 올린 곳:', c.Counter((x[2], x[3]) for x in L).most_common(40)); print('위치 미확인:', {a[2:]: n for a, n in S['전국'].items() if a.startswith('u:')}); print('위치 미확인 많은 곳:', sorted(((v.get('u', 0), g) for g, v in d['sgg'].items()), reverse=True)[:25])
           P
           python engine/scripts/master_bld.py gate all
       - uses: actions/upload-artifact@v4
