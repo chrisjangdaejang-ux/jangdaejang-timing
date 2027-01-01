@@ -6,10 +6,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: area-official
+  group: area-bulk
   cancel-in-progress: true
 env:
-  ENGINE_SHA: 1eb4b04b7d1e095ce6a0a9629218266ef636a5f9
+  ENGINE_SHA: c2ebd7157ad38e5462418c64532f28dcf89b5907
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,8 +26,20 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -q requests && (which mawk || sudo apt-get install -y -q mawk) && df -h . && nproc && free -g | head -2
+      # 한 번 받은 공개 원본은 저장해 두고 다시 씀(드라이브 하루 한도)
+      - id: c
+        uses: actions/cache/restore@v4
+        with:
+          path: src.zip
+          key: area-202611-v1
       - name: 받기
+        if: steps.c.outputs.cache-hit != 'true'
         run: python engine/scripts/area_bulk.py fetch src.zip
+      - if: steps.c.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: src.zip
+          key: area-202611-v1
       - name: 시·군·구별로 나누기
         run: time python engine/scripts/area_bulk.py split src.zip parts && rm src.zip && du -sh parts
       - name: 청약홈 공식 공급면적과 대조(공개 자료, 저장 안 함)
@@ -36,4 +48,14 @@ jobs:
           python -W ignore engine/scripts/area_official.py parts presale_ty.json 400
       - name: 모르는 말 세기
         if: always()
-        run: python -W ignore engine/scripts/area_bulk.py words parts 1500
+        run: python -W ignore engine/scripts/area_bulk.py words parts 600
+      - name: 평형 계산(예전·새 규칙)
+        run: |
+          STRUCT_PUB=old python -W ignore engine/scripts/area_bulk.py build parts hubold 2026-11-30
+          python -W ignore engine/scripts/area_bulk.py build parts hub 2026-11-30
+          python -W ignore engine/scripts/area_bulk.py rules hubold hub
+      - name: 붙는 비율
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages https://github.com/chrisjangdaejang-ux/jangdaejang-data.git pub
+          (cd pub && git sparse-checkout set --no-cone /data/price/)
+          python -W ignore engine/scripts/area_bulk.py cover pub/data hubold hub
