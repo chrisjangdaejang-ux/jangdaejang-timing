@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sido: ['12', '36']
+        sido: ['12', '28', '30']
     steps:
       - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
         env:
@@ -27,9 +27,20 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
           git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
       - run: python3 engine/scripts/land_bulk.py fetch engine/data/land_src.json ${{ matrix.sido }} src
-      - name: 서울시 공시지가(대조용)
-        if: matrix.sido == '11'
+      - name: 빈 칸 들여다보기(번호·지번은 출력하지 않음)
         run: |
-          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/chrisjangdaejang-ux/jangdaejang-timing.git t
-          cd t && git sparse-checkout set --no-cone /data/parcel/price/
-      - run: python3 engine/scripts/land_bulk.py check "$(ls src/*.zip)"
+          cat > look.py <<'P'
+          import zipfile, csv, io, sys, glob
+          from collections import Counter, defaultdict
+          p = glob.glob('src/*.zip')[0]; z = zipfile.ZipFile(p); print([(i.filename, i.file_size) for i in z.infolist()])
+          f = [i for i in z.infolist() if i.filename.lower().endswith('.csv')][0]
+          r = csv.reader(io.TextIOWrapper(z.open(f), encoding='cp949', newline='')); h = next(r); print(h)
+          V = defaultdict(Counter); G = defaultdict(Counter)
+          for x in r:
+              for i in range(9, 24):
+                  if i != 11: V[i][x[i]] += 1
+              G[x[0][:5]]['빈칸' if not x[13].strip() or x[13] == '지정되지않음' else '있음'] += 1
+          for i, c in sorted(V.items()): print(i, h[i], c.most_common(4))
+          print({k: dict(v) for k, v in sorted(G.items())})
+          P
+          python3 look.py
