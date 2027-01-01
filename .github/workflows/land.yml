@@ -9,11 +9,15 @@ concurrency:
   group: land-bulk
   cancel-in-progress: true
 env:
-  ENGINE_SHA: 3288a4d61280f511e0459bd32c3aa2af9797dbb1
+  ENGINE_SHA: 02166d6bb4ce30f89677faba6f9332f1d188eb4f
 jobs:
   land:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        sido: ['11', '12', '26', '27', '28', '30', '31', '36', '41', '43', '44', '47', '48', '50', '51', '52']
     steps:
       - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
         env:
@@ -22,5 +26,5 @@ jobs:
           git init -q engine && cd engine
           git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
           git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
-      - run: for k in 11 12 26 27 28 30 31 36 41 43 44 47 48 50 51 52; do python3 engine/scripts/land_bulk.py fetch engine/data/house_src.json $k src; done
-      - run: python3 engine/scripts/land_bulk.py house src
+      - run: pip install -q pyshp && python3 engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.sido }} src
+      - run: python3 -W ignore engine/scripts/land_bulk.py lot "$(ls src/*.zip)"
