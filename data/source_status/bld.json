@@ -1,1 +1,1 @@
-{"k":"bld","status":"skipped","reason":"새로 받을 단지 없음","at":"2027-01-01T06:05","wf":"실거래 수집 및 사이트 갱신","run":"53018368855","every_h":6,"label":"건축물대장(건축HUB)","screens":"재건축 사업성(용적률·대지면적)","calls":0,"have":5678,"last_ok":"2026-12-14T21:23"}
+{"k":"bld","status":"failed","reason":"건축물대장 주소 확인 실패: HTTPSConnectionPool(host='apis.data.go.kr', port=443): Max retries exceeded with url: /1613000/BldRgstHu","at":"2027-01-01T11:31","wf":"실거래 수집 및 사이트 갱신","run":"53029115081","every_h":6,"label":"건축물대장(건축HUB)","screens":"재건축 사업성(용적률·대지면적)","calls":1,"have":5678,"last_ok":"2026-12-14T21:23"}
