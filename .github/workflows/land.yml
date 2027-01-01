@@ -9,7 +9,7 @@ concurrency:
   group: land-bulk
   cancel-in-progress: true
 env:
-  ENGINE_SHA: 115a585ed3ecb61427dc1ffde55d7efdcb4ac3e0
+  ENGINE_SHA: 2a1a6edd9906d191ccfabb83ca6842322ef5c4d8
 jobs:
   land:
     runs-on: ubuntu-latest
@@ -31,20 +31,6 @@ jobs:
       - if: matrix.sido == '11'
         run: git clone -q --depth 1 --filter=blob:none --sparse https://github.com/${{ github.repository }} t && cd t && git sparse-checkout set --no-cone /data/parcel/price/
       - run: python3 -W ignore engine/scripts/land_bulk.py check "$(ls src/*.zip)" ${{ matrix.sido == '11' && 't/data/parcel/price' || '' }}
-  house:
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
-    steps:
-      - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
-        env:
-          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
-        run: |
-          git init -q engine && cd engine
-          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
-          git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
-      - run: |
-          for s in 11 12 26 27 28 30 31 36 41 43 44 47 48 50 51 52; do python3 engine/scripts/land_bulk.py fetch engine/data/house_src.json $s srch; done
-          python3 -W ignore engine/scripts/land_bulk.py house srch
   lot:
     runs-on: ubuntu-latest
     timeout-minutes: 300
