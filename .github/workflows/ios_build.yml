@@ -10,7 +10,7 @@ concurrency:
   group: ios-build
   cancel-in-progress: true
 env:
-  ENGINE_SHA: 641107fc1e93891043e564b63cfc8d52f01dee43
+  ENGINE_SHA: a7f55a17b8f204b74cbda0f914013d4e0a645082
 jobs:
   ios:
     runs-on: macos-latest
