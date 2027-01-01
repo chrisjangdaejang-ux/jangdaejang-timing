@@ -1,0 +1,39 @@
+name: 표제부 원본 확인 (시험 — 공개하지 않음)
+# 대표 2027-01-01 23:08 "모든 건물이 다들어가야지" · 원본은 대표 드라이브의 국토교통부 공개 자료. 이 가지에 올릴 때만 돌고 main 에 넣지 않음. 결과를 저장하거나 공개하지 않음(세기만).
+on:
+  push:
+    branches: [claude/master-title-run]
+permissions:
+  contents: read
+concurrency:
+  group: master-title
+  cancel-in-progress: true
+env:
+  ENGINE_SHA: 14f49e700e83eb4bb245f3aa4b1a39d9cd2beb17
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git init -q engine && cd engine
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q pyshp pyproj
+      - name: 건물 원본의 좌표계 확인(세종)
+        run: |
+          python engine/scripts/master_bld.py fetch engine/data/master_src.json 36 bsrc
+          cd engine/scripts && python -c "import zipfile,glob,master_bld as M; z=zipfile.ZipFile(glob.glob('../../bsrc/*.zip')[0]); [(M.verify_prj(z.read(n).decode('utf-8','replace')), print('좌표계 통과', n)) for n in z.namelist() if n.lower().endswith('.prj')]"
+      - name: 표제부 받기
+        run: python engine/scripts/master_title.py fetch engine/data/title_src.json tsrc
+      - name: 칸 확인
+        run: python engine/scripts/master_title.py probe tsrc/title.zip
+      - name: 시·군·구별로 나누기
+        run: time python engine/scripts/master_title.py split tsrc/title.zip tdir && du -sh tdir
+      - name: 공식 번호가 같은지(세종)
+        run: python engine/scripts/master_title.py ids "$(ls bsrc/*.zip)" tdir
