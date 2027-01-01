@@ -9,7 +9,7 @@ concurrency:
   group: area-bulk
   cancel-in-progress: true
 env:
-  ENGINE_SHA: c2ebd7157ad38e5462418c64532f28dcf89b5907
+  ENGINE_SHA: c1a47f1f1c09940f3387651c4be1343359f604c0
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,7 +41,7 @@ jobs:
           path: src.zip
           key: area-202611-v1
       - name: 시·군·구별로 나누기
-        run: time python engine/scripts/area_bulk.py split src.zip parts && rm src.zip && du -sh parts
+        run: time python engine/scripts/area_bulk.py split src.zip parts && echo "SRC_SHA=$(sha256sum src.zip | cut -d' ' -f1)" >> "$GITHUB_ENV" && rm src.zip && du -sh parts
       - name: 청약홈 공식 공급면적과 대조(공개 자료, 저장 안 함)
         run: |
           curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/main/data/presale_ty.json" -o presale_ty.json
@@ -59,3 +59,12 @@ jobs:
           git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages https://github.com/chrisjangdaejang-ux/jangdaejang-data.git pub
           (cd pub && git sparse-checkout set --no-cone /data/price/)
           python -W ignore engine/scripts/area_bulk.py cover pub/data hubold hub
+      - name: 지금 공개 중인 값과 견주고 관문(판 파일은 저장·공개 안 함)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          A="http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)"
+          cd engine && git -c "$A" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git main
+          rm -rf data/private/structure/hub && git checkout -q FETCH_HEAD -- data/private/structure && ls data/private/structure/hub | wc -l && cd ..
+          (cd pub && git sparse-checkout set --no-cone /data/price/ /data/supply/)
+          STRUCT_PRIVATE=$PWD/engine/data/private/structure python -W ignore engine/scripts/supply_release.py make hub presale_ty.json pub/data bulk-202611 "$SRC_SHA"
