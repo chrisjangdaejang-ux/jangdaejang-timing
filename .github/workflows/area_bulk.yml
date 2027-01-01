@@ -9,7 +9,7 @@ concurrency:
   group: area-bulk
   cancel-in-progress: true
 env:
-  ENGINE_SHA: 9b921e4a5977990e274b8bded3c3f49ad31b7aa2
+  ENGINE_SHA: 98feda446dcc81f26377507d0bc00ce974d625fb
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,7 +31,11 @@ jobs:
       - name: 시·군·구별로 나누기
         run: time python engine/scripts/area_bulk.py split src.zip parts && rm src.zip && du -sh parts
       - name: 평형 계산
-        run: time python -W ignore engine/scripts/area_bulk.py build parts hub 2026-11-30
+        run: |
+          STRUCT_PUB=old python -W ignore engine/scripts/area_bulk.py build parts hubold 2026-11-30
+          python -W ignore engine/scripts/area_bulk.py build parts hub 2026-11-30
+      - name: 규칙 비교
+        run: python -W ignore engine/scripts/area_bulk.py rules hubold hub
       - name: 조회로 받아 둔 평형과 대조
         run: python -W ignore engine/scripts/area_bulk.py compare engine/data/private/structure/hub hub
       - name: 공개 시세 파일
@@ -39,6 +43,6 @@ jobs:
           git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages https://github.com/chrisjangdaejang-ux/jangdaejang-data.git pub
           cd pub && git sparse-checkout set --no-cone /data/price/
       - name: 아파트에 평형이 붙는 비율 (지금 → 파일)
-        run: python -W ignore engine/scripts/area_bulk.py cover pub/data engine/data/private/structure/hub hub
+        run: python -W ignore engine/scripts/area_bulk.py cover pub/data hubold hub
       - name: 확인 중인 까닭
         run: python -W ignore engine/scripts/area_bulk.py why pub/data parts hub
