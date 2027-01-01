@@ -26,15 +26,15 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -q pyshp pyproj
-      - name: 건물 원본의 좌표계 확인(세종)
-        run: |
-          python engine/scripts/master_bld.py fetch engine/data/master_src.json 36 bsrc
-          cd engine/scripts && python -c "import zipfile,glob,master_bld as M; z=zipfile.ZipFile(glob.glob('../../bsrc/*.zip')[0]); [(M.verify_prj(z.read(n).decode('utf-8','replace')), print('좌표계 통과', n)) for n in z.namelist() if n.lower().endswith('.prj')]"
       - name: 표제부 받기
         run: python engine/scripts/master_title.py fetch engine/data/title_src.json tsrc
       - name: 칸 확인
         run: python engine/scripts/master_title.py probe tsrc/title.zip
       - name: 시·군·구별로 나누기
         run: time python engine/scripts/master_title.py split tsrc/title.zip tdir && du -sh tdir
-      - name: 공식 번호가 같은지(세종)
-        run: python engine/scripts/master_title.py ids "$(ls bsrc/*.zip)" tdir
+      - name: 건물 원본 좌표계와 공식 번호 확인(받을 수 있는 작은 시·도 하나)
+        run: |
+          for d in 36 30 31 28 50 27 26; do python engine/scripts/master_bld.py fetch engine/data/master_src.json $d bsrc && { echo "시·도 $d"; break; }; done
+          curl -sL "https://drive.usercontent.google.com/download?id=$(python -c "import json;print(json.load(open('engine/data/master_src.json'))['36']['id'])")&export=download&confirm=t" -r 0-4000 | tr -d '\0' | sed 's/<[^>]*>/ /g' | tail -c 500; echo
+          (cd engine/scripts && python -c "import zipfile,glob,master_bld as M; z=zipfile.ZipFile(glob.glob('../../bsrc/*.zip')[0]); [(M.verify_prj(z.read(n).decode('utf-8','replace')), print('좌표계 통과', n)) for n in z.namelist() if n.lower().endswith('.prj')]")
+          python engine/scripts/master_title.py ids "$(ls bsrc/*.zip)" tdir
