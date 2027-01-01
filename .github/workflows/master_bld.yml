@@ -11,7 +11,7 @@ concurrency:
   group: master-bld
   cancel-in-progress: true
 env:
-  ENGINE_SHA: c0f070db594c7a901b8047ce40b0f837fd236de1
+  ENGINE_SHA: 2000401d53ff730ab5c3716d654efbe01c09eaf9
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,7 +35,14 @@ jobs:
           python-version: '3.12'
       - &pip
         run: pip install -q pyshp pyproj
+      # 한 번 받은 공개 원본은 저장해 두고 다시 씀(드라이브 하루 한도)
+      - id: c
+        uses: actions/cache@v4
+        with:
+          path: src
+          key: bld-20261209-${{ matrix.sido }}
       - name: 받기
+        if: steps.c.outputs.cache-hit != 'true'
         run: python engine/scripts/master_bld.py fetch engine/data/master_src.json ${{ matrix.sido }} src
       - name: 만들기
         run: |
