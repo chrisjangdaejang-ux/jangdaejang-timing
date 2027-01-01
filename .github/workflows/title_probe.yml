@@ -26,7 +26,19 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -q pyshp pyproj
+      - name: 드라이브가 무엇을 보내는지(글자만)
+        run: |
+          id=$(python -c "import json;d=json.load(open('engine/data/title_src.json'));import re;print(re.search(r'\"id\": ?\"([^\"]+)',json.dumps(d)).group(1))")
+          curl -s -o head.bin -D h.txt -r 0-3999 "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"; grep -iE "^HTTP|content-type|content-length|content-range" h.txt
+          if grep -qi "text/html" h.txt; then sed 's/<style.*<\/style>//; s/<script.*<\/script>//; s/<[^>]*>/ /g' head.bin | tr -s ' \n' ' ' | cut -c1-600; fi
+      # 한 번 받은 공개 원본은 저장해 두고 다시 씀 — 같은 파일을 되풀이해 받아 드라이브가 막는 일이 없게
+      - id: c
+        uses: actions/cache@v4
+        with:
+          path: tsrc
+          key: title-202611-v1
       - name: 표제부 받기
+        if: steps.c.outputs.cache-hit != 'true'
         run: python engine/scripts/master_title.py fetch engine/data/title_src.json tsrc
       - name: 칸 확인
         run: python engine/scripts/master_title.py probe tsrc/title.zip
