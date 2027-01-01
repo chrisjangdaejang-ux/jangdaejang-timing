@@ -9,7 +9,7 @@ concurrency:
   group: area-bulk
   cancel-in-progress: true
 env:
-  ENGINE_SHA: ac356bd29a909e5a6542b824abe7953fb28c669f
+  ENGINE_SHA: 80368cdec2d254f66d92450eb5d6cffb4045bdb6
 jobs:
   build:
     runs-on: ubuntu-latest
