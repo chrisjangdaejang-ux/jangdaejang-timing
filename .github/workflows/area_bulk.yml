@@ -9,7 +9,7 @@ concurrency:
   group: area-bulk
   cancel-in-progress: true
 env:
-  ENGINE_SHA: a2701f4332b4ea8e7f4d6d5e64deb0ab3a025749
+  ENGINE_SHA: 50caad3bc2b3a2b909ee36b8c1e0aeb83a244691
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,3 +40,25 @@ jobs:
           cd pub && git sparse-checkout set --no-cone /data/price/
       - name: 아파트에 평형이 붙는 비율 (지금 → 파일)
         run: python -W ignore engine/scripts/area_bulk.py cover pub/data engine/data/private/structure/hub hub
+  land:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sido: ['11', '26', '27', '28', '30', '31', '41', '43', '44', '47', '48', '50', '51', '52']
+    steps:
+      - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git init -q engine && cd engine
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
+          git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
+      - run: python3 engine/scripts/land_bulk.py fetch engine/data/land_src.json ${{ matrix.sido }} src
+      - name: 서울시 공시지가(대조용)
+        if: matrix.sido == '11'
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/chrisjangdaejang-ux/jangdaejang-timing.git t
+          cd t && git sparse-checkout set --no-cone /data/parcel/price/
+      - run: python3 engine/scripts/land_bulk.py check src/*.zip t/data/parcel/price
