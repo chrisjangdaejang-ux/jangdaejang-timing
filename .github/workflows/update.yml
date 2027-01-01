@@ -26,15 +26,110 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  update:
+  update:                       # 수집 → 만들기 → 공개. 오래 걸리는 덤 작업은 아래 after 로 뗌(대표 승인 12/31 11:15)
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 350            # 수집 215 · 만들기 300 마감 + 공개 몫. 예전 330
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: 엔진 불러오기 (비공개 저장소)
+      - &guard
+        name: 시간 지킴이 (수집이 길어져도 공개할 시간을 남김 — 대표 승인 12/31 11:15)
+        # 12/31 두 번 연속 수집이 5시간 30분 한도를 다 써서 공개 단계가 통째로 건너뛰어짐. within C 명령 = 수집 마감(시작 215분)까지만, within P 명령 = 공개 전 만들기 마감(300분)까지만.
+        # 마감에 걸리면 받은 데까지만 쓰고 성공(0)으로 넘어감 — 수집기는 모두 다음 실행에서 이어 받음. 명령이 스스로 실패하면 그 실패는 그대로 넘김
+        run: |
+          echo "T0=$(date +%s)" >> "$GITHUB_ENV"; mkdir -p "$HOME/bin"; echo "$HOME/bin" >> "$GITHUB_PATH"
+          cat > "$HOME/bin/within" <<'SH'
+          #!/bin/bash
+          # C·P = 마감 있음, X = 마감 없이 기록만. 끊기거나 실패한 때를 ~/incomplete.txt 에 적음 → 공개 도우미가 그 사이에 손댄 자료 묶음은 올리지 않음
+          case "$1" in C) lim=${COLLECT_MIN:-215};; P) lim=${PREPARE_MIN:-300};; X) lim=100000;; *) echo "within C|P|X 명령" >&2; exit 2;; esac; shift
+          left=$(( T0 + lim * 60 - $(date +%s) )); s=${GITHUB_STEP_SUMMARY:-/dev/null}; b=$(date +%s)
+          if [ "$left" -lt 60 ]; then echo "[시간 지킴이] 마감 ${lim}분이 지나 건너뜀: $*" | tee -a "$s"; exit 0; fi
+          timeout -s INT -k 90 "$left" "$@"; rc=$?
+          [ $rc = 0 ] || echo "$b $(date +%s) $*" >> "$HOME/incomplete.txt"
+          if [ $(( T0 + lim * 60 - $(date +%s) )) -le 0 ] && { [ $rc = 124 ] || [ $rc = 137 ]; }; then echo "[시간 지킴이] 마감 ${lim}분에서 멈춤(받은 데까지 씀): $*" | tee -a "$s"; exit 0; fi
+          exit $rc
+          SH
+          chmod +x "$HOME/bin/within"
+
+      - &pubtool
+        name: 공개 도우미 (최신 공개본 위에 이번에 바꾼 파일만 얹음 — 남이 올린 자료를 되돌리지 않음)
+        run: |
+          cat > /tmp/pub.py <<'PY'
+          """공개 저장소로 내보내기 — 최신 공개본 위에 '이번 실행만 바꾼 묶음'만 얹음(ChatGPT 12/31: 그사이 다른 작업이 올린 자료를 되돌리지 않게, 색인과 조각이 어긋나지 않게).
+          묶음 = data 바로 아래 폴더 하나(price·villa …) 또는 맨 위 파일 하나. base = 이 실행이 시작할 때 받은 공개본, mine = site/data, latest = 지금 공개본.
+            나만 바꿈 → 내 묶음 전체 · 남만 바꿈 → 최신 묶음 · 둘 다 바꿈 → 최신 묶음 전체를 두고 알림(다음 실행이 그 최신본에서 다시 만듦)
+          내 묶음이라도 ① 만들던 명령이 끊기거나 실패한 때 손댄 묶음 ② 파일이 전부 사라진 묶음 ③ 읽히지 않는 JSON 이 든 묶음은 최신본을 둠. base 가 없으면 올리지 않음.
+          올리는 순간 남이 또 올렸으면 거절되고(lease) 최신본을 다시 받아 반복."""
+          import filecmp, gzip, json, os, shutil, subprocess, sys, time
+          URL, BASE, MINE, MSG = sys.argv[1:5]; KEEP = ('brief', 'weekly')      # 이 갱신이 만들지 않는 자료 — 언제나 최신 공개본 것
+          def files(d): return {os.path.relpath(os.path.join(r, f), d) for r, _, fs in os.walk(d) for f in fs} if os.path.isdir(d) else set()
+          def same(a, b): return os.path.exists(a) == os.path.exists(b) and (not os.path.exists(a) or filecmp.cmp(a, b, shallow=False))
+          def put(a, b):
+              if os.path.exists(a): os.makedirs(os.path.dirname(b), exist_ok=True); shutil.copyfile(a, b)
+              elif os.path.exists(b): os.remove(b)
+          def git(*a, **k): return subprocess.run(['git', *a], capture_output=True, text=True, **k)
+          def note(s):
+              print('::warning::' + s)
+              with open(os.environ.get('GITHUB_STEP_SUMMARY') or os.devnull, 'a') as f: f.write('- ' + s + '\n')
+          def unit(f): return f.split('/')[0]
+          def bad_json(p):
+              try:
+                  if p.endswith('.json'): json.load(open(p, encoding='utf-8'))
+                  elif p.endswith('.json.gz'): json.load(gzip.open(p, 'rt', encoding='utf-8'))
+              except Exception: return True
+          if not files(BASE): sys.exit('시작할 때 공개본을 못 받아 무엇이 바뀌었는지 알 수 없음 → 내보내지 않음(직전 공개본 유지)')
+          if not files(MINE): sys.exit('내보낼 자료가 비어 있음 → 내보내지 않음(직전 공개본 유지)')
+          # 만들던 명령이 끊기거나 실패한 때(시간 지킴이 within 이 적음: 시작 끝 명령) → 그 사이에 손댄 묶음. 파일을 지운 것은 폴더의 시각에 남음
+          W = []; lf = os.environ.get('INCOMPLETE', os.path.expanduser('~/incomplete.txt'))
+          if os.path.exists(lf): W = [(float(a), float(b) + 1, c) for a, b, c in (l.rstrip('\n').split(' ', 2) for l in open(lf, encoding='utf-8') if l.strip())]
+          cut = {}
+          for r, _, fs in os.walk(MINE):
+              rel = os.path.relpath(r, MINE)
+              for p, u in [(os.path.join(r, f), unit(os.path.relpath(os.path.join(r, f), MINE))) for f in fs] + ([(r, unit(rel))] if rel != '.' else []):
+                  t = os.path.getmtime(p)
+                  for a, b, c in W:
+                      if a <= t <= b: cut.setdefault(u, c)
+          top_t = os.path.getmtime(MINE); lost_cut = next((c for a, b, c in W if a <= top_t <= b), None)      # 폴더째 사라진 것은 맨 위 폴더 시각에
+          kept = {}
+          for n in range(1, 6):
+              shutil.rmtree('/tmp/latest', ignore_errors=True)
+              if git('clone', '-q', '--depth', '1', '-b', 'gh-pages', URL, '/tmp/latest').returncode: print('최신 공개본을 못 받음 — 다시', n); time.sleep(n * 3); continue
+              sha = git('rev-parse', 'HEAD', cwd='/tmp/latest').stdout.strip(); L = '/tmp/latest/data'; took = own = 0
+              fb, fl, fm = files(BASE), files(L), files(MINE)
+              if not fl: sys.exit('최신 공개본이 비어 있음 → 내보내지 않음')
+              G = {}
+              for f in fl | fb | fm: G.setdefault(unit(f), []).append(f)
+              for u, fs in sorted(G.items()):
+                  P = {f: [os.path.join(d, f) for d in (L, BASE, MINE)] for f in fs}
+                  if all(same(m, l) for l, b, m in P.values()): continue
+                  my = [f for f, (l, b, m) in P.items() if not same(m, b)]; his = [f for f, (l, b, m) in P.items() if not same(l, b)]
+                  why = '' if my else '-'
+                  if u in KEEP: why = '-'
+                  elif my and his: why = f'다른 작업도 바꿈(나 {len(my)}·최신 {len(his)}개)'
+                  elif my and u in cut: why = f'만들다 끊기거나 실패함({cut[u][:60]})'
+                  elif my and not any(f in fm for f in fs): why = '파일이 모두 사라짐' + (f'({lost_cut[:60]})' if lost_cut else '')
+                  elif my and any(f in fm and bad_json(P[f][2]) for f in my): why = '읽히지 않는 JSON 이 있음'
+                  if not why: own += len(my); continue
+                  if why != '-': kept[u] = why
+                  took += 1
+                  for l, b, m in P.values(): put(l, m)
+              shutil.rmtree(BASE, ignore_errors=True); shutil.copytree(L, BASE)      # 다음 시도의 기준 = 방금 합친 최신본
+              print(f'시도 {n}: 최신본을 둔 묶음 {took}개 · 이번에 바꾼 파일 {own}개 · 내 것을 버린 묶음 {len(kept)}개')
+              if not own: print('바꾼 것이 없어 올리지 않음'); break
+              if subprocess.run([sys.executable, 'scripts/public_guard.py', MINE, '--models', 'data']).returncode: sys.exit('공개 자료 검사 실패 → 내보내기 중단(직전 공개본 유지)')
+              shutil.rmtree('/tmp/pub', ignore_errors=True); shutil.copytree(os.path.dirname(MINE.rstrip('/')) or '.', '/tmp/pub'); open('/tmp/pub/.nojekyll', 'w').close()
+              git('init', '-q', '-b', 'gh-pages', cwd='/tmp/pub'); git('add', '-A', cwd='/tmp/pub')
+              if git('-c', 'user.name=jangdaejang-bot', '-c', 'user.email=actions@users.noreply.github.com', 'commit', '-qm', MSG, cwd='/tmp/pub').returncode: sys.exit('묶기 실패')
+              if git('push', '-q', '--force-with-lease=gh-pages:' + sha, URL, 'gh-pages', cwd='/tmp/pub').returncode == 0: print('공개 저장소로 내보냄'); break
+              print('그사이 다른 작업이 올림 — 최신본으로 다시 합침')
+          else: sys.exit('다섯 번 모두 올리지 못함(직전 공개본 유지)')
+          for u, w in sorted(kept.items()): note(f'data/{u}: 최신 공개본을 그대로 둠 — {w}. 다음 실행이 다시 만듦')
+          PY
+
+      - &engine
+        name: 엔진 불러오기 (비공개 저장소)
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
@@ -43,24 +138,27 @@ jobs:
           cp engine/data/*.json data/
           echo "엔진 불러옴"
 
-      - name: 지난번 공개 사이트 데이터 불러오기 (어떤 생성 단계가 실패해도 그 부분은 직전 자료 유지)
+      - &prev
+        name: 지난번 공개 사이트 데이터 불러오기 (어떤 생성 단계가 실패해도 그 부분은 직전 자료 유지)
         # site/data 는 이 저장소에 커밋하지 않는다(정기 실행마다 수십 MB씩 이력이 쌓이던 문제). 대신 공개 저장소의 마지막 배포본에서 시작한다.
         continue-on-error: true
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
-          rm -rf /tmp/prev
-          if [ -n "$PUBLISH_TOKEN" ] && git clone -q --depth 1 -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/prev && [ -d /tmp/prev/data ]; then
+          for i in 1 2 3 4 5; do rm -rf /tmp/prev; [ -n "$PUBLISH_TOKEN" ] || break; git clone -q --depth 1 -b gh-pages "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/prev && break; echo "직전 공개본 받기 다시 $i"; sleep $((i * 10)); done
+          if [ -d /tmp/prev/data ]; then
             mkdir -p site/data && cp -rn /tmp/prev/data/. site/data/ && echo "직전 공개 데이터 불러옴"
           else
-            echo "직전 공개 데이터 없음 → 새로 생성"
+            echo "::warning::직전 공개본을 못 받음 → 수집·저장은 하고, 공개는 하지 않음(무엇이 바뀌었는지 알 수 없어서)"
           fi
 
-      - uses: actions/setup-python@v5
+      - &py
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: 패키지 설치
+      - &pip
+        name: 패키지 설치
         run: pip install requests numpy openpyxl
 
       - name: 시군구 코드 갱신 (30일마다)
@@ -77,7 +175,7 @@ jobs:
           RUNS_PER_DAY: '4'
           MAX_MINUTES: ${{ github.event.inputs.max_minutes || vars.TRADE_MAX_MINUTES || '120' }}
           WORKERS: '4'
-        run: python scripts/collect.py
+        run: within C python scripts/collect.py
 
       - name: 전월세 수집 (전세가율용, 별도 API 한도)
         continue-on-error: true
@@ -88,7 +186,7 @@ jobs:
           RUNS_PER_DAY: '4'
           MAX_MINUTES: ${{ vars.RENT_MAX_MINUTES || '60' }}
           WORKERS: '4'
-        run: python scripts/collect.py
+        run: within C python scripts/collect.py
 
       - name: 연립·다세대 매매 수집 (빌라·재개발용, 별도 API 한도)
         continue-on-error: true
@@ -98,7 +196,7 @@ jobs:
           CALL_BUDGET: '2400'
           MAX_MINUTES: '60'
           WORKERS: '4'
-        run: python scripts/collect.py
+        run: within C python scripts/collect.py
 
       - name: 전월세 추가 종류 수집 (빌라·오피스텔·단독·다가구 전월세 + 오피스텔·상업업무용·토지·단독다가구 매매 — 활용신청 승인되면 자동 시작)
         timeout-minutes: 70
@@ -112,7 +210,7 @@ jobs:
           WORKERS: '4'
         run: |
           # silv_trade: 아파트 분양권·입주권 실거래(15126471) — 활용신청 승인 전엔 시험 호출 1번 후 건너뜀(상태 data/source_status/silv_trade.json)
-          for k in rh_rent offi_rent offi_trade sh_rent nrg_trade sh_trade silv_trade; do KIND=$k python scripts/collect.py || echo "$k 수집 건너뜀"; done
+          for k in rh_rent offi_rent offi_trade sh_rent nrg_trade sh_trade silv_trade; do KIND=$k within C python scripts/collect.py || echo "$k 수집 건너뜀"; done
 
       - name: 토지 매매 수집 (2006-01부터 과거 채우기, 별도 API 한도 — 운영계정 하루 9,500회까지)
         # 위 단계가 시간 한도에 걸려도 따로 돌도록 단계를 나눔. 다른 자료와 한도를 나눠 쓰지 않음(API별 한도)
@@ -128,7 +226,7 @@ jobs:
           RUNS_PER_DAY: '4'
           MAX_MINUTES: '15'
           WORKERS: '4'
-        run: python scripts/collect.py
+        run: within C python scripts/collect.py
 
       - name: 단지 정보 수집 (세대수·사용승인일, K-apt)
         timeout-minutes: 20
@@ -136,14 +234,91 @@ jobs:
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           CALL_BUDGET: '1200'
-        run: python scripts/kapt.py
+        run: within C python scripts/kapt.py
 
       - name: 건축물대장 수집 (재건축 사업성 - 용적률·대지면적)
         continue-on-error: true
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           CALL_BUDGET: '1500'
-        run: python scripts/bld.py
+        run: within C python scripts/bld.py
+
+      - name: 분양·인구 통계 (청약홈 입주예정, KOSIS 인구·연령별 인구·인구이동·세대원수)
+        timeout-minutes: 25
+        continue-on-error: true
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
+          HOUSTAT_KEY: ${{ secrets.HOUSTAT_KEY }}       # 한국주택금융공사 주택금융통계 Open API(주택구입부담지수, 무료, 대표 승인 12/26 20:50)
+          ECOS_KEY: ${{ secrets.ECOS_KEY }}             # 한국은행 ECOS 인증키(선택 — 없으면 금리만 건너뜀)
+        run: |
+          within C python scripts/applyhome.py > /tmp/applyhome.log 2>&1 && echo "청약홈 분양정보 단계 끝(세부 결과는 비공개 저장소 logs/applyhome.log)" || echo "청약홈 분양정보 실패 — 비공개 저장소 logs/applyhome.log 확인"
+          within C python scripts/kosis.py
+          within C python scripts/kosis_extra.py || true
+          within C python scripts/kosis_demo.py || echo "인구 구조(연령별·인구이동·세대원수) 수집 건너뜀"      # 로그 [kosis-demo]: 쓴 표 ID·수록기간·보유 기간
+          within C python scripts/rebuild_stage.py > /tmp/rebuild_stage.log 2>&1 || true
+
+      - name: 시장 통계 (부동산원 매입자 거주지·연령대·아파트 가격지수, 주택 인허가·착공·준공, 시군구 근로소득)
+        timeout-minutes: 30
+        continue-on-error: true
+        env:
+          KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
+          REB_KEY: ${{ secrets.REB_KEY }}               # R-ONE 인증키(없으면 부동산원 부분만 건너뜀)
+          RONE_IDX_CALLS: '80'                          # 부동산원 가격지수(지도 '지역 분석') 한 번 실행 호출 상한 — 나머지는 다음 실행에서 이어 받음
+          SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          RONE_MAX_MIN: '20'                            # R-ONE 응답이 느려도 이 시간 안에 받은 데까지 저장하고 끝(단계 제한 30분)
+        run: |
+          within C python scripts/kosis_market.py || echo "주택건설실적·근로소득 수집 건너뜀"     # 로그 [kosis-mkt]: 쓴 표 ID·수록기간·시군구 수
+          within C python scripts/rone.py || echo "부동산원 매입자 거주지·연령대 수집 건너뜀"      # 로그 [rone]
+
+      - name: 상권 통계 (서울 상권 매출·점포, 소상공인 상가(상권)정보 — 상가·건물 탭)
+        # 예전엔 위 단계 안에서 R-ONE 이 늦으면 30분 제한에 걸려 실행되지 못했음 → 따로 뗌. 상가정보는 시군구 단위로 이어받음
+        timeout-minutes: 40
+        continue-on-error: true
+        env:
+          SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          SEMAS_MAX_MIN: '25'
+        run: within C python scripts/sangkwon.py || echo "상권 통계 수집 건너뜀"                    # 로그 [sangkwon]
+
+      - name: 부동산원 상업용부동산 임대동향 (지역 임대료·공실률·수익률 — 상가·건물 탭)
+        timeout-minutes: 15
+        continue-on-error: true
+        env:
+          REB_KEY: ${{ secrets.REB_KEY }}
+          RONE_MAX_MIN: '12'
+        run: within C python scripts/rone.py comm || echo "부동산원 임대동향 수집 건너뜀"            # 로그 [rone-comm]
+
+      - name: 지하철 역 위치(서울시 역사마스터 정보, 공공) + 역별 승하차 (서울 열린데이터)
+        # 역 위치 표를 매일 다시 받음 → 새로 개통한 역이 들어오면 다음 '좌표' 단계에서 신설역이 공공 좌표로 자동 전환('개통 예정' 표시 빠짐)
+        timeout-minutes: 10
+        continue-on-error: true
+        env:
+          SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
+        run: |
+          within C python scripts/station_pub.py fetch || echo "역 위치 표 갱신 건너뜀(이전 표 그대로)"
+          within C python scripts/subway.py || echo "지하철 승하차 건너뜀"
+
+      - name: 좌표 (브이월드 - 단지·역 위치)
+        timeout-minutes: 20
+        continue-on-error: true
+        env:
+          VWORLD_KEY: ${{ secrets.VWORLD_KEY }}
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          CALL_BUDGET: '4500'
+        run: within C python scripts/geocode.py 2>&1 | grep -v "^\[geocode\] 역 " 
+
+      - name: 정비구역 경계 (서울시 의제처리구역 위치정보 OA-20957, 30일마다) + 빌라 지번 좌표 — 구역 안/밖 판정용
+        timeout-minutes: 15
+        continue-on-error: true
+        env:
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          VWORLD_KEY: ${{ secrets.VWORLD_KEY }}
+          ZONE_GEO_BUDGET: ${{ vars.ZONE_GEO_BUDGET || '4000' }}
+        run: |
+          pip install -q pyshp pyproj
+          within C python scripts/zone_bounds.py > /tmp/zone_bounds.log 2>&1 && echo "정비구역 경계 단계 끝(세부는 비공개 저장소 logs/zone_bounds.log)" || echo "정비구역 경계 단계 실패 — logs/zone_bounds.log 확인"
 
       - name: 통건물 추정 위치 (건축HUB 건축물대장 표제부와 가려진 지번 거래 맞추기 — 지번이 든 파일·기준·검증은 비공개 엔진 저장소 data/private/ 에만, 공개는 약 100m 좌표·용도·연면적·준공)
         continue-on-error: true
@@ -157,85 +332,10 @@ jobs:
           ESTBLD_TOTAL_MIN: '55'    # 엔진 기본 40 → 55(수집 40분 + 맞춤·지표 몫, 단계 제한 60분보다 짧게)
         run: |
           if [ ! -d engine/data ]; then echo "엔진 저장소 없음 → 통건물 추정 위치 건너뜀(지번 파일을 공개 저장소에 두지 않기 위해)"; exit 0; fi
-          python scripts/estbld.py > /tmp/estbld.log 2>&1 && echo "통건물 추정 위치 단계 끝" || echo "통건물 추정 위치 건너뜀 — logs/estbld.log 확인"
+          m=$(( (T0 + 215 * 60 - $(date +%s)) / 60 - 3 )); [ "$m" -lt "$ESTBLD_TOTAL_MIN" ] && export ESTBLD_TOTAL_MIN=$m
+          [ "$m" -lt 12 ] && { echo "수집 시간이 부족해 이번에는 건너뜀 — 다음 실행에서 이어 받음"; exit 0; }
+          within C python scripts/estbld.py > /tmp/estbld.log 2>&1 && echo "통건물 추정 위치 단계 끝" || echo "통건물 추정 위치 건너뜀 — logs/estbld.log 확인"
           grep -E '^\[estbld\] (받은|통건물)' /tmp/estbld.log || true
-
-      - name: 분양·인구 통계 (청약홈 입주예정, KOSIS 인구·연령별 인구·인구이동·세대원수)
-        timeout-minutes: 25
-        continue-on-error: true
-        env:
-          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-          KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
-          HOUSTAT_KEY: ${{ secrets.HOUSTAT_KEY }}       # 한국주택금융공사 주택금융통계 Open API(주택구입부담지수, 무료, 대표 승인 12/26 20:50)
-          ECOS_KEY: ${{ secrets.ECOS_KEY }}             # 한국은행 ECOS 인증키(선택 — 없으면 금리만 건너뜀)
-        run: |
-          python scripts/applyhome.py > /tmp/applyhome.log 2>&1 && echo "청약홈 분양정보 단계 끝(세부 결과는 비공개 저장소 logs/applyhome.log)" || echo "청약홈 분양정보 실패 — 비공개 저장소 logs/applyhome.log 확인"
-          python scripts/kosis.py
-          python scripts/kosis_extra.py || true
-          python scripts/kosis_demo.py || echo "인구 구조(연령별·인구이동·세대원수) 수집 건너뜀"      # 로그 [kosis-demo]: 쓴 표 ID·수록기간·보유 기간
-          python scripts/rebuild_stage.py > /tmp/rebuild_stage.log 2>&1 || true
-
-      - name: 시장 통계 (부동산원 매입자 거주지·연령대·아파트 가격지수, 주택 인허가·착공·준공, 시군구 근로소득)
-        timeout-minutes: 30
-        continue-on-error: true
-        env:
-          KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
-          REB_KEY: ${{ secrets.REB_KEY }}               # R-ONE 인증키(없으면 부동산원 부분만 건너뜀)
-          RONE_IDX_CALLS: '80'                          # 부동산원 가격지수(지도 '지역 분석') 한 번 실행 호출 상한 — 나머지는 다음 실행에서 이어 받음
-          SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
-          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-          RONE_MAX_MIN: '20'                            # R-ONE 응답이 느려도 이 시간 안에 받은 데까지 저장하고 끝(단계 제한 30분)
-        run: |
-          python scripts/kosis_market.py || echo "주택건설실적·근로소득 수집 건너뜀"     # 로그 [kosis-mkt]: 쓴 표 ID·수록기간·시군구 수
-          python scripts/rone.py || echo "부동산원 매입자 거주지·연령대 수집 건너뜀"      # 로그 [rone]
-
-      - name: 상권 통계 (서울 상권 매출·점포, 소상공인 상가(상권)정보 — 상가·건물 탭)
-        # 예전엔 위 단계 안에서 R-ONE 이 늦으면 30분 제한에 걸려 실행되지 못했음 → 따로 뗌. 상가정보는 시군구 단위로 이어받음
-        timeout-minutes: 40
-        continue-on-error: true
-        env:
-          SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
-          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-          SEMAS_MAX_MIN: '25'
-        run: python scripts/sangkwon.py || echo "상권 통계 수집 건너뜀"                    # 로그 [sangkwon]
-
-      - name: 부동산원 상업용부동산 임대동향 (지역 임대료·공실률·수익률 — 상가·건물 탭)
-        timeout-minutes: 15
-        continue-on-error: true
-        env:
-          REB_KEY: ${{ secrets.REB_KEY }}
-          RONE_MAX_MIN: '12'
-        run: python scripts/rone.py comm || echo "부동산원 임대동향 수집 건너뜀"            # 로그 [rone-comm]
-
-      - name: 지하철 역 위치(서울시 역사마스터 정보, 공공) + 역별 승하차 (서울 열린데이터)
-        # 역 위치 표를 매일 다시 받음 → 새로 개통한 역이 들어오면 다음 '좌표' 단계에서 신설역이 공공 좌표로 자동 전환('개통 예정' 표시 빠짐)
-        timeout-minutes: 10
-        continue-on-error: true
-        env:
-          SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
-        run: |
-          python scripts/station_pub.py fetch || echo "역 위치 표 갱신 건너뜀(이전 표 그대로)"
-          python scripts/subway.py || echo "지하철 승하차 건너뜀"
-
-      - name: 좌표 (브이월드 - 단지·역 위치)
-        timeout-minutes: 20
-        continue-on-error: true
-        env:
-          VWORLD_KEY: ${{ secrets.VWORLD_KEY }}
-          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
-          CALL_BUDGET: '4500'
-        run: python scripts/geocode.py 2>&1 | grep -v "^\[geocode\] 역 " 
-
-      - name: 정비구역 경계 (서울시 의제처리구역 위치정보 OA-20957, 30일마다) + 빌라 지번 좌표 — 구역 안/밖 판정용
-        timeout-minutes: 15
-        continue-on-error: true
-        env:
-          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
-          VWORLD_KEY: ${{ secrets.VWORLD_KEY }}
-          ZONE_GEO_BUDGET: ${{ vars.ZONE_GEO_BUDGET || '4000' }}
-        run: |
-          pip install -q pyshp pyproj
-          python scripts/zone_bounds.py > /tmp/zone_bounds.log 2>&1 && echo "정비구역 경계 단계 끝(세부는 비공개 저장소 logs/zone_bounds.log)" || echo "정비구역 경계 단계 실패 — logs/zone_bounds.log 확인"
 
       - name: 수집 원자료 먼저 저장 (뒤 단계가 늦어지거나 실패해도 받은 자료·하루 호출 기록 보존)
         if: always()
@@ -252,7 +352,7 @@ jobs:
         env:
           WATCH_DIR: ${{ github.workspace }}/engine/data/watch   # 정책·개발사업 수집 장부 → 공개 policy.json·devproj.json 의 checked(화면 기준일·'자료 갱신 지연')
         run: |
-          python scripts/build_site.py > /tmp/build.log 2>&1 && echo "사이트 데이터 생성 완료" || { echo "사이트 데이터 생성 실패 — 비공개 저장소 logs/build.log 확인"; exit 1; }
+          within X python scripts/build_site.py > /tmp/build.log 2>&1 && echo "사이트 데이터 생성 완료" || { echo "사이트 데이터 생성 실패 — 비공개 저장소 logs/build.log 확인"; exit 1; }
 
       - name: 깡통전세 확률 (월 1회 — 자료 끝 달이 바뀐 첫 실행만 다시 계산, 나머지는 비공개 engine/data/kkang/kk_pub.json 재사용 → site/data/rent/kk.json, 세부는 비공개 저장소 logs/kkang.log)
         # 사이트 데이터 생성(rent/ 를 새로 만듦) 뒤에 둬야 함. 공개 파일은 아래 '공개 자료 검사'(public_guard)를 거쳐 내보냄. 실패하면 직전 공개본 그대로
@@ -261,67 +361,67 @@ jobs:
         env:
           KK_PRIV: ${{ github.workspace }}/engine/data/kkang
         run: |
-          python scripts/kkang.py all site/data > /tmp/kkang.log 2>&1 && echo "깡통전세 확률 단계 끝" \
+          within P python scripts/kkang.py all site/data > /tmp/kkang.log 2>&1 && echo "깡통전세 확률 단계 끝" \
             || { echo "깡통전세 확률 건너뜀 — logs/kkang.log 확인(직전 공개본 유지)"; [ -f /tmp/prev/data/rent/kk.json ] && mkdir -p site/data/rent && cp /tmp/prev/data/rent/kk.json site/data/rent/kk.json || true; }
 
       - name: 단지 이름 별칭 (실거래 이름·K-apt 공식 이름·도로명 주소·옛 이름 → 시세 목록 price/sNN.json 별칭 칸, 목록 밖 K-apt 단지 → site/data/alias/)
         # 검색창에서 '청담 e편한세상 4차'·'청담대림' 처럼 실거래 이름과 다르게 쳐도 찾게. 실패하면 별칭 없이 그대로(검색은 이름 규칙만으로 동작)
         continue-on-error: true
-        run: python scripts/aliases.py build site/data 2>&1 | tee -a /tmp/build.log | grep '^\[alias\]' || echo "단지 이름 별칭 건너뜀"
+        run: within P python scripts/aliases.py build site/data 2>&1 | tee -a /tmp/build.log | grep '^\[alias\]' || echo "단지 이름 별칭 건너뜀"
 
       - name: 지도 '개발·교통 예정' (공식 발표에 적힌 예정 연도·공식 정거장 순서·공식 구역 경계만 → site/data/devmap.json)
         continue-on-error: true
-        run: python scripts/devmap.py build site/data > /tmp/devmap.log 2>&1 && echo "개발·교통 예정 지도 자료 완료" || echo "개발·교통 예정 지도 자료 건너뜀(직전 공개본 유지, logs/devmap.log)"
+        run: within P python scripts/devmap.py build site/data > /tmp/devmap.log 2>&1 && echo "개발·교통 예정 지도 자료 완료" || echo "개발·교통 예정 지도 자료 건너뜀(직전 공개본 유지, logs/devmap.log)"
 
       - name: 첫 화면 요약 (공개 실거래·점수 파일만 읽어 '더 오를 단지' 순위·하락/신고가 레이스 → site/data/home/)
         continue-on-error: true
-        run: python scripts/home_pulse.py site/data || echo "첫 화면 요약 건너뜀(직전 공개본 유지)"
+        run: within P python scripts/home_pulse.py site/data || echo "첫 화면 요약 건너뜀(직전 공개본 유지)"
 
       - name: 첫 화면 '하루 세 번' 카드·관심 목록 변화·오늘의 집값 맞혀 보기 (직전 공개본과 비교해 처음 보인 거래 → site/data/today/)
         # 신고가·큰 하락·특수 거래 의심 표시와 TOP 은 모닝 브리핑과 같은 함수(brief.judge·market_trades). 직전 공개본(/tmp/prev)이 없으면 비교만 건너뜀
         continue-on-error: true
-        run: python scripts/today_feed.py site/data /tmp/prev/data || echo "오늘 카드 건너뜀(직전 공개본 유지)"
+        run: within P python scripts/today_feed.py site/data /tmp/prev/data || echo "오늘 카드 건너뜀(직전 공개본 유지)"
 
       - name: 매물 설명서용 주변 중학교·지하철역 위치 (학교알리미·서울 열린데이터 공개 좌표 → site/data/poi/)
         continue-on-error: true
-        run: python scripts/content_kit.py poi site/data || echo "주변 위치 건너뜀(직전 공개본 유지)"
+        run: within P python scripts/content_kit.py poi site/data || echo "주변 위치 건너뜀(직전 공개본 유지)"
 
       - name: 학군·생활 정보 (비공개 엔진 data/private/life 의 통학구역·병원·학원·공원 정리본 + 공개 단지 좌표 → site/data/life/, 단지별 개수·학교 이름·거리만)
         continue-on-error: true
-        run: python scripts/life.py build site/data || echo "학군·생활 정보 건너뜀(직전 공개본 유지)"
+        run: within P python scripts/life.py build site/data || echo "학군·생활 정보 건너뜀(직전 공개본 유지)"
 
       - name: 단지 시설 (비공개 엔진 data/private/facility 의 K-apt 상세 정리본 × 공개 단지 목록 → site/data/fac/, 커뮤니티 시설·주차·CCTV·승강기)
         continue-on-error: true
-        run: python scripts/facility.py build site/data 2>&1 | tee -a /tmp/build.log || echo "단지 시설 건너뜀(직전 공개본 유지)"
+        run: within P python scripts/facility.py build site/data 2>&1 | tee -a /tmp/build.log || echo "단지 시설 건너뜀(직전 공개본 유지)"
 
       - name: 지도 '지역 분석' 구별 요약 (공개 시세 + 청약홈 입주예정·정비사업·부동산원 지표 → site/data/region/)
         continue-on-error: true
-        run: python scripts/region_pulse.py site/data || echo "지역 분석 요약 건너뜀(직전 공개본 유지)"
+        run: within P python scripts/region_pulse.py site/data || echo "지역 분석 요약 건너뜀(직전 공개본 유지)"
 
       - name: 광역시 정비사업 추진현황 (대구·인천 공공데이터포털 파일, 7일마다)
         continue-on-error: true
         run: |
           pip install -q xlrd
-          python scripts/rebuild_metro.py > /tmp/rebuild_metro.log 2>&1 && echo "광역시 정비사업 단계 끝(세부는 비공개 저장소 logs/rebuild_metro.log)" || echo "광역시 정비사업 단계 실패 — logs/rebuild_metro.log 확인"
+          within P python scripts/rebuild_metro.py > /tmp/rebuild_metro.log 2>&1 && echo "광역시 정비사업 단계 끝(세부는 비공개 저장소 logs/rebuild_metro.log)" || echo "광역시 정비사업 단계 실패 — logs/rebuild_metro.log 확인"
 
       - name: 재개발·빌라 데이터 생성 (세부 결과는 비공개 저장소 logs/villa.log에만 기록)
         continue-on-error: true
-        run: python scripts/villa.py > /tmp/villa.log 2>&1 && echo "빌라 데이터 생성 완료" || echo "빌라 데이터 생성 건너뜀"
+        run: within P python scripts/villa.py > /tmp/villa.log 2>&1 && echo "빌라 데이터 생성 완료" || echo "빌라 데이터 생성 건너뜀"
 
       - name: 재개발 구역 상세 자료 (구역마다 한 파일 + 목록 → site/data/redev/zone/ — 서울·소규모·서울 밖, 사업정보·고시·권리산정기준일·입주권, 값마다 출처·기준일)
         continue-on-error: true
-        run: python scripts/redev_detail.py site/data 2>&1 | tee /tmp/redev_detail.log | grep -E '^\[(redev-detail|source)\]' || echo "구역 상세 자료 건너뜀(직전 공개본 유지)"
+        run: within P python scripts/redev_detail.py site/data 2>&1 | tee /tmp/redev_detail.log | grep -E '^\[(redev-detail|source)\]' || echo "구역 상세 자료 건너뜀(직전 공개본 유지)"
 
       - name: 오피스텔·빌라·상가 건물 위치 넣기 (행정안전부 주소정보 좌표 — bldxy.yml 이 받아 둔 비공개 data/bldxy.json → 공개 파일엔 소수 셋째 자리만)
         continue-on-error: true
-        run: python scripts/bldxy.py apply site/data || echo "건물 위치 넣기 건너뜀(지도는 동 가운데 그대로)"
+        run: within P python scripts/bldxy.py apply site/data || echo "건물 위치 넣기 건너뜀(지도는 동 가운데 그대로)"
 
       - name: 청약 데이터 생성 (청약홈 공고·당첨 가점, 세부 결과는 비공개 저장소 logs/chungyak.log에만 기록)
         continue-on-error: true
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           FSS_KEY: ${{ secrets.FSS_KEY }}
-        run: python scripts/chungyak.py > /tmp/chungyak.log 2>&1 && echo "청약 데이터 생성 완료" || echo "청약 데이터 생성 건너뜀"
+        run: within P python scripts/chungyak.py > /tmp/chungyak.log 2>&1 && echo "청약 데이터 생성 완료" || echo "청약 데이터 생성 건너뜀"
 
       - name: 분양 데이터 생성 (청약홈 아파트·오피스텔·도시형·민간임대·무순위/잔여세대 + 정비사업 분양예정, 세부 결과는 비공개 저장소 logs/bunyang.log에만 기록)
         continue-on-error: true
@@ -334,62 +434,19 @@ jobs:
           GG_DATA_KEY: ${{ secrets.GG_DATA_KEY }}
           GG_UNSOLD_SERVICE: ${{ vars.GG_UNSOLD_SERVICE || '' }}     # 경기데이터드림 OpenAPI 서비스명(비우면 안내 페이지에서 찾음)
           GG_UNSOLD_FIELDS: ${{ vars.GG_UNSOLD_FIELDS || '' }}       # 필드 이름이 다를 때만 JSON으로 지정
-        run: python scripts/bunyang.py > /tmp/bunyang.log 2>&1 && echo "분양 데이터 생성 완료" || echo "분양 데이터 생성 건너뜀"
-
-      - name: 소규모 신축 현장 (건축HUB 건축인허가 — 빌라·도시형·소형 오피스텔·상가, 공개 지도 레이어 site/data/newbuild.json · 주소가 든 영업 목록은 비공개 엔진 저장소 data/private/ 에만)
-        # 2026-11-21 승인(ArchPmsHubService). 오류는 logs/newbuild.log·data/newbuild_state.json status 로 구분: serviceNotFound(주소 틀림·승인 직후) / notRegistered / quota
-        continue-on-error: true
-        timeout-minutes: 40
-        env:
-          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
-          CALL_BUDGET: '800'
-          NEWBUILD_SIDO: ${{ vars.NEWBUILD_SIDO || '11,28,41' }}
-        run: |
-          if [ ! -d engine/data ]; then echo "엔진 저장소 없음 → 신축 현장 건너뜀(주소 파일을 공개 저장소에 두지 않기 위해)"; exit 0; fi
-          # 시험 호출 1회: HTTP 상태·resultCode·판정(ok/serviceNotFound=noService/notRegistered/quota)·건수만 Actions 로그에(키·주소 없음)
-          python scripts/newbuild.py probe || echo "시험 호출 실패(본 수집은 계속)"
-          python scripts/newbuild.py > /tmp/newbuild.log 2>&1 && echo "신축 현장 단계 끝" || echo "신축 현장 단계 건너뜀 — logs/newbuild.log 확인"
+        run: within P python scripts/bunyang.py > /tmp/bunyang.log 2>&1 && echo "분양 데이터 생성 완료" || echo "분양 데이터 생성 건너뜀"
 
       - name: 청약 공고별 분양가·입지 분석 (청약·분양·실거래·점수·성적표 공개 자료 → site/data/chungyak/price.json·price/·plan_near.json(분양 예정 주변 신축 시세), 세부는 비공개 저장소 logs/cy_price.log)
         continue-on-error: true
-        run: python scripts/cy_price.py site/data > /tmp/cy_price.log 2>&1 && echo "분양가·입지 분석 완료" || echo "분양가·입지 분석 건너뜀(직전 공개본 유지)"
-
-      - name: 재현 성적표 (매월 기준 월 백테스트 — 자료 끝 달이 바뀐 첫 실행만, 세부는 비공개 저장소 logs/backtest.log)
-        timeout-minutes: 90
-        continue-on-error: true
-        run: python scripts/backtest_monthly.py > /tmp/backtest.log 2>&1 && echo "재현 성적표 단계 끝" || echo "재현 성적표 실패 — logs/backtest.log 확인"
-
-      - name: 예측 적중 기록 (매월 — 자료 끝 달이 바뀐 첫 실행만, 최근 3년 매달 그때 점수의 6개월·1년·2년 뒤 결과를 묶음 숫자로만 site/data/trackrecord.json, 세부는 비공개 저장소 logs/trackrecord.log)
-        # 재현 성적표 단계가 채운 engine/data/bt_cache(기준 월별 그때 점수)를 그대로 씀 → 미래 정보 없음. 상태는 data/source_status/trackrecord.json(감시 schedule_health 'monthly')
-        timeout-minutes: 40
-        continue-on-error: true
-        run: python scripts/trackrecord.py > /tmp/trackrecord.log 2>&1 && echo "예측 적중 기록 단계 끝" || echo "예측 적중 기록 실패 — logs/trackrecord.log 확인(직전 공개본 유지)"
-
-      - name: 예측 스냅숏 (그달 첫 실행만 — 공개 자료 그대로 고정 저장, 이미 있으면 건너뜀·덮어쓰기 없음, 해시는 공개 index.json·track.json)
-        # 저장 위치: engine/data/pred_snapshots/YYYY-MM.json + ledger.json → 다음 '엔진 데이터 저장' 단계가 비공개 저장소에 커밋
-        timeout-minutes: 10
-        continue-on-error: true
-        run: python scripts/track.py snap site/data
-
-      - name: 거래 원자료 전 연도 보관 (Cloudflare R2 jipyebo-data — 대표 12/20 20:59 승인, engine scripts/r2_upload.py · calc #454)
-        # 전 종류(아파트·빌라·오피스텔·단독·상가·건물·공장·토지, 매매·전월세) 개별 거래 연도 파일은 R2 로만(GitHub Pages 용량 한도), Pages 엔 site/data/tx 색인만.
-        # 바뀐 연도만 올림(쓰기 요청 절약). 비밀값이 없거나 실패해도 다른 단계·공개본에 영향 없음(직전 색인 유지). 값은 로그에 찍지 않음.
-        continue-on-error: true
-        timeout-minutes: 35
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          TX_BUDGET_SEC: '1500'          # 25분 넘으면 남은 구는 다음 실행으로(첫 실행은 몇 번에 나눠 채움)
-        run: python scripts/r2_upload.py tx site/data 2>&1 | tail -20 || echo "거래 원자료 보관 건너뜀(직전 색인 유지)"
+        run: within P python scripts/cy_price.py site/data > /tmp/cy_price.log 2>&1 && echo "분양가·입지 분석 완료" || echo "분양가·입지 분석 건너뜀(직전 공개본 유지)"
 
       - name: 자료 원천 상태 (원천마다 한 줄 — ok / 실패+이유 / 한도 / 신청 필요, 실행 요약 표에도)
         if: always()
         continue-on-error: true
         run: python scripts/source_status.py print || true
 
-      - name: 엔진 데이터 저장 (비공개 저장소)
+      - &save_engine
+        name: 엔진 데이터 저장 (비공개 저장소)
         if: always()
         run: |
           [ -d engine ] || exit 0
@@ -401,7 +458,8 @@ jobs:
           git diff --cached --quiet || git commit -qm "엔진 데이터 $(date -u +%F)"
           git pull -q --rebase -X theirs || true
           git push -q || true
-      - name: 수집 데이터 저장
+      - &save_data
+        name: 수집 데이터 저장
         if: always()
         run: |
           git config user.name "jangdaejang-bot"
@@ -445,18 +503,14 @@ jobs:
           python scripts/public_guard.py /tmp/mlchk || { echo "공개 자료 검사에 걸려 쓰지 않음 — 직전 것 유지"; exit 0; }
           mkdir -p site/data/region && cp /tmp/maplayers.json site/data/region/maplayers.json && echo "지도 통계 층 요약 넣음"
 
-      - name: 공개 사이트로 내보내기 (결과 파일만, jangdaejang-data 저장소)
+      - &publish
+        name: 공개 사이트로 내보내기 (결과 파일만, jangdaejang-data 저장소)
+        # 노하우 유출 검사(public_guard)는 도우미 안에서 올리기 직전마다. 걸리면 이 단계 실패 → 직전 공개본 유지
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
           if [ -z "$PUBLISH_TOKEN" ]; then echo "PUBLISH_TOKEN 없음 → 건너뜀"; exit 0; fi
-          # 노하우 유출 검사: 가중치·계수·영향도·기준값·기여도가 하나라도 있으면 내보내지 않음(이 단계 실패 → 아래 Pages 배포도 건너뜀)
-          python scripts/public_guard.py site/data --models data || { echo "공개 자료 검사 실패 → 내보내기 중단(직전 공개본 유지)"; exit 1; }
-          rm -rf /tmp/pub && cp -r site /tmp/pub && touch /tmp/pub/.nojekyll
-          cd /tmp/pub && git init -q -b gh-pages && git add -A
-          git -c user.name=jangdaejang-bot -c user.email=actions@users.noreply.github.com commit -qm "사이트 데이터 $(date -u +%F)"
-          git push -f -q "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" gh-pages
-          echo "공개 저장소로 내보냄"
+          python /tmp/pub.py "https://x-access-token:${PUBLISH_TOKEN}@github.com/chrisjangdaejang-ux/jangdaejang-data.git" /tmp/prev/data site/data "사이트 데이터 $(date -u +%F)"
 
       - uses: actions/configure-pages@v5
         continue-on-error: true
@@ -467,6 +521,70 @@ jobs:
       - id: deploy
         continue-on-error: true            # 비공개 전환 후에는 이 저장소 Pages가 꺼지므로 실패해도 무시
         uses: actions/deploy-pages@v4
+
+  after:                        # 공개가 끝난 뒤 따로 도는 오래 걸리는 작업 — 여기서 늦어지거나 실패해도 위에서 공개한 자료는 그대로
+    needs: update
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main              # 앞 작업이 방금 저장한 원자료까지
+      - *guard
+      - *pubtool
+      - *engine
+      - *prev
+      - *py
+      - *pip
+
+      - name: 소규모 신축 현장 (건축HUB 건축인허가 — 빌라·도시형·소형 오피스텔·상가, 공개 지도 레이어 site/data/newbuild.json · 주소가 든 영업 목록은 비공개 엔진 저장소 data/private/ 에만)
+        # 2026-11-21 승인(ArchPmsHubService). 오류는 logs/newbuild.log·data/newbuild_state.json status 로 구분: serviceNotFound(주소 틀림·승인 직후) / notRegistered / quota
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          CALL_BUDGET: '800'
+          NEWBUILD_SIDO: ${{ vars.NEWBUILD_SIDO || '11,28,41' }}
+        run: |
+          if [ ! -d engine/data ]; then echo "엔진 저장소 없음 → 신축 현장 건너뜀(주소 파일을 공개 저장소에 두지 않기 위해)"; exit 0; fi
+          # 시험 호출 1회: HTTP 상태·resultCode·판정(ok/serviceNotFound=noService/notRegistered/quota)·건수만 Actions 로그에(키·주소 없음)
+          python scripts/newbuild.py probe || echo "시험 호출 실패(본 수집은 계속)"
+          within X python scripts/newbuild.py > /tmp/newbuild.log 2>&1 && echo "신축 현장 단계 끝" || echo "신축 현장 단계 건너뜀 — logs/newbuild.log 확인"
+
+      - name: 재현 성적표 (매월 기준 월 백테스트 — 자료 끝 달이 바뀐 첫 실행만, 세부는 비공개 저장소 logs/backtest.log)
+        timeout-minutes: 90
+        continue-on-error: true
+        run: within X python scripts/backtest_monthly.py > /tmp/backtest.log 2>&1 && echo "재현 성적표 단계 끝" || echo "재현 성적표 실패 — logs/backtest.log 확인"
+
+      - name: 예측 적중 기록 (매월 — 자료 끝 달이 바뀐 첫 실행만, 최근 3년 매달 그때 점수의 6개월·1년·2년 뒤 결과를 묶음 숫자로만 site/data/trackrecord.json, 세부는 비공개 저장소 logs/trackrecord.log)
+        # 재현 성적표 단계가 채운 engine/data/bt_cache(기준 월별 그때 점수)를 그대로 씀 → 미래 정보 없음. 상태는 data/source_status/trackrecord.json(감시 schedule_health 'monthly')
+        timeout-minutes: 40
+        continue-on-error: true
+        run: within X python scripts/trackrecord.py > /tmp/trackrecord.log 2>&1 && echo "예측 적중 기록 단계 끝" || echo "예측 적중 기록 실패 — logs/trackrecord.log 확인(직전 공개본 유지)"
+
+      - name: 예측 스냅숏 (그달 첫 실행만 — 공개 자료 그대로 고정 저장, 이미 있으면 건너뜀·덮어쓰기 없음, 해시는 공개 index.json·track.json)
+        # 저장 위치: engine/data/pred_snapshots/YYYY-MM.json + ledger.json → 다음 '엔진 데이터 저장' 단계가 비공개 저장소에 커밋
+        timeout-minutes: 10
+        continue-on-error: true
+        run: within X python scripts/track.py snap site/data
+
+      - name: 거래 원자료 전 연도 보관 (Cloudflare R2 jipyebo-data — 대표 12/20 20:59 승인, engine scripts/r2_upload.py · calc #454)
+        # 전 종류(아파트·빌라·오피스텔·단독·상가·건물·공장·토지, 매매·전월세) 개별 거래 연도 파일은 R2 로만(GitHub Pages 용량 한도), Pages 엔 site/data/tx 색인만.
+        # 바뀐 연도만 올림(쓰기 요청 절약). 비밀값이 없거나 실패해도 다른 단계·공개본에 영향 없음(직전 색인 유지). 값은 로그에 찍지 않음.
+        continue-on-error: true
+        timeout-minutes: 35
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          TX_BUDGET_SEC: '1500'          # 25분 넘으면 남은 구는 다음 실행으로(첫 실행은 몇 번에 나눠 채움)
+        run: within X python scripts/r2_upload.py tx site/data 2>&1 | tail -20 || echo "거래 원자료 보관 건너뜀(직전 색인 유지)"
+
+      - *save_engine
+      - *save_data
+      - *publish
 
       - name: 다음 실행 잇기 (끝나면 바로 다음 갱신 — 대표 승인 12/26 22:31)
         # 안전장치: ① 저장소 변수 UPDATE_CHAIN=0 이면 끔 ② 다른 갱신이 이미 대기·진행 중이면 걸지 않음(예약이 대기열에 있으면 그게 이어 감)
