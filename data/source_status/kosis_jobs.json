@@ -1,1 +1,1 @@
-{"k":"kosis_jobs","status":"ok","reason":"","at":"2027-01-02T15:41","wf":"실거래 수집 및 사이트 갱신","run":"53249224101","every_h":24,"label":"KOSIS 근무지 기준 취업자","screens":"오피스텔·상가 일자리","last_ok":"2027-01-02T15:41"}
+{"k":"kosis_jobs","status":"failed","reason":"0건(이전 값 유지)","at":"2027-01-02T21:58","wf":"실거래 수집 및 사이트 갱신","run":"53261113815","every_h":24,"label":"KOSIS 근무지 기준 취업자","screens":"오피스텔·상가 일자리","last_ok":"2027-01-02T15:41"}
