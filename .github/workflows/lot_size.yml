@@ -1,0 +1,43 @@
+name: 모든 지번의 자리 조각 크기 재기 (올리지 않음)
+# 새로 거래된 지번도 그날 자리가 나오게 모든 필지의 표를 만들 수 있는지 크기와 시간을 잼. 만든 것은 실행이 끝나면 사라짐
+# timing 시험 가지에서만(main 아님). 표에는 지번이 있으므로 GitHub(저장소·아티팩트·로그)에 남기지 않음. 로그에는 건수·크기·지문만.
+on:
+  push:
+    branches: [claude/master-bld-run]
+    paths: ['lot_table/size.txt']
+permissions: { contents: read, actions: read }
+concurrency: { group: lot-table, cancel-in-progress: false }
+env:
+  ENGINE_SHA: 43abafffc882374e7065a31a4fb57945b95db715
+  LOT_SHA: c1cbaf1913944be8758e9ab7eca1a03f8d24ad12
+  CALC_SHA: 188483315bd6b06b0e5420d3149560579082f277
+  PUB_SHA: 662dd25063a216c660f4b15e2e41fca10b0d6b2d
+  BLD_RUN: '53242539923'
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: { sido: ['36', '50', '28'] }
+    steps:
+      - &src
+        uses: actions/checkout@v4
+        with: { sparse-checkout: verify, fetch-depth: 1, persist-credentials: false }
+      - { uses: actions/setup-python@v5, with: { python-version: '3.12' } }
+      - run: pip install -q pyshp pyproj
+      - &eng
+        name: 엔진 파일(정한 판의 정한 파일만)
+        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}' }
+        run: |
+          git init -q engine && cd engine; H="http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)"; U=https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git
+          git -c "$H" fetch -q --depth 1 $U "$ENGINE_SHA"; test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"; git checkout -q FETCH_HEAD -- scripts/lotxy.py
+          git -c "$H" fetch -q --depth 1 $U "$LOT_SHA"; test "$(git rev-parse FETCH_HEAD)" = "$LOT_SHA"; git checkout -q FETCH_HEAD -- scripts/land_bulk.py data/lot_src.json; rm -rf .git
+      - uses: actions/download-artifact@v4
+        with: { name: 'bld-${{ matrix.sido }}', path: bld, run-id: '${{ env.BLD_RUN }}', github-token: '${{ github.token }}' }
+      - run: python engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.sido }} srcl
+      - name: 조각 만들기(건수·크기·걸린 시간만)
+        run: |
+          tar xf bld/out.tar -C bld && rm bld/out.tar; source verify/lib.sh; calc "$CALC_SHA" assets/bjd-code.json
+          S=$SECONDS; PARCEL="$(ls srcl/*.zip)" /usr/bin/time -f '메모리 %MKB' python engine/scripts/lotxy.py shards bld/out calc/assets/bjd-code.json sh; echo "걸린 시간 $((SECONDS-S))초"
