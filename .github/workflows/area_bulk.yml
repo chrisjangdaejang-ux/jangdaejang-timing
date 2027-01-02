@@ -57,7 +57,8 @@ jobs:
         run: |
           git clone -q --depth 1 --filter=blob:none --sparse -b gh-pages https://github.com/chrisjangdaejang-ux/jangdaejang-data.git pub
           (cd pub && git sparse-checkout set --no-cone /data/price/)
-          python -W ignore engine/scripts/area_bulk.py cover pub/data hubold hub
+          python -W ignore engine/scripts/area_bulk.py cover pub/data hubold hub > cover.log 2>&1 || { echo '붙는 비율 실패(기록은 공개하지 않음)'; exit 1; }   # 단지 이름이 찍히던 단계
+          grep -E '^(\[평형 붙는 곳\]|\[아직 안 붙는 단지\])' cover.log || true
       - name: 지금 공개 중인 값과 견주고 관문(판 파일은 저장·공개 안 함)
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
