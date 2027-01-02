@@ -11,7 +11,7 @@ permissions: { contents: read, actions: read }
 env:
   BLD_RUN: '53242539923'      # 전국 건물 기본 자료(#603) 실행 — 결과는 2027-01-07 낮까지
   LOT_SHA: c1cbaf1913944be8758e9ab7eca1a03f8d24ad12      # 토지 담당의 지적도 도구
-  TABLE_SHA: 592b66f7aa0cb53f933966b47701acc34bf6d1d1
+  TABLE_SHA: be4c0f7b1d4d19245de13aad2230dae0d1eb756c
 jobs:
   pick:
     runs-on: ubuntu-latest
@@ -52,13 +52,13 @@ jobs:
       - name: 엔진 파일(비공개 저장소, 정한 판의 정한 파일만)
         env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}', SHA: '${{ matrix.x.engine }}', LOT: '${{ matrix.x.lot }}', FILES: '${{ matrix.x.files }}' }
         run: |
-          git init -q engine && cd engine
+          git init -q engine && git -C engine config gc.auto 0 && git -C engine config maintenance.auto false && cd engine
           git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$SHA" && git checkout -q FETCH_HEAD -- $FILES
           if [ "$LOT" = true ]; then      # 연속지적도 받기 도구(토지 담당이 확인한 판)
             git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$LOT_SHA"
             test "$(git rev-parse FETCH_HEAD)" = "$LOT_SHA" && git checkout -q FETCH_HEAD -- scripts/land_bulk.py data/lot_src.json; fi
-          rm -rf .git
+          for i in 1 2 3 4 5; do rm -rf .git && break; sleep 2; done; test ! -e .git
       - name: 전국 건물 자료(그 시·도)
         if: matrix.x.bld
         uses: actions/download-artifact@v4
@@ -88,9 +88,9 @@ jobs:
       - name: 엔진 두 판(정한 파일만)
         env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}', OLD: '${{ matrix.x.old }}', NEW: '${{ matrix.x.new }}' }
         run: |
-          for v in old new; do s=$OLD; if [ $v = new ]; then s=$NEW; fi; git init -q $v
+          for v in old new; do s=$OLD; if [ $v = new ]; then s=$NEW; fi; git init -q $v; git -C $v config gc.auto 0; git -C $v config maintenance.auto false
           git -C $v -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$s"
-          test "$(git -C $v rev-parse FETCH_HEAD)" = "$s"; git -C $v checkout -q FETCH_HEAD -- scripts/master_bld.py data/master_src.json; rm -rf $v/.git; done
+          test "$(git -C $v rev-parse FETCH_HEAD)" = "$s"; git -C $v checkout -q FETCH_HEAD -- scripts/master_bld.py data/master_src.json; for i in 1 2 3 4 5; do rm -rf $v/.git && break; sleep 2; done; test ! -e $v/.git; done
       - uses: actions/cache/restore@v4
         with: { path: src, key: 'bld-20261209-${{ matrix.x.sido }}', fail-on-cache-miss: true }
       - uses: actions/download-artifact@v4
@@ -123,8 +123,8 @@ jobs:
       - name: 공통 표 도구
         env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}' }
         run: |
-          git init -q engine && cd engine
-          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$TABLE_SHA" && git checkout -q FETCH_HEAD -- scripts/verify_table.py && rm -rf .git
+          git init -q engine && git -C engine config gc.auto 0 && git -C engine config maintenance.auto false && cd engine
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$TABLE_SHA" && git checkout -q FETCH_HEAD -- scripts/verify_table.py && for i in 1 2 3 4 5; do rm -rf .git && break; sleep 2; done; test ! -e .git
       - { uses: actions/download-artifact@v4, with: { pattern: 'res-*', path: res, merge-multiple: true } }
       - env: { N: '${{ needs.pick.outputs.n }}' }
         run: |
