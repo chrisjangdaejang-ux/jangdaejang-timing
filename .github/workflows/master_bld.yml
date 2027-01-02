@@ -11,7 +11,7 @@ concurrency:
   group: master-bld
   cancel-in-progress: true
 env:
-  ENGINE_SHA: 79f1aa7ae1a9872f0b24a6399e23df0f5646c878
+  ENGINE_SHA: 1649ee28c5a496b9a55fbbcb9e8b34ba6cbee4da
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -48,6 +48,14 @@ jobs:
         run: |
           python engine/scripts/master_bld.py build src out
           du -sh out/t out/s; tar cf out.tar out
+      - name: 주소 확인 비율(지번 숫자는 적지 않음)
+        if: always()
+        run: |
+          [ -f out/count.json ] && python -c "
+          import json,collections as c
+          T=c.Counter(); [T.update(v) for v in json.load(open('out/count.json'))['sgg'].values()]
+          print('원본', T['src'], '등록', T['ok'], '위치 미확인', T['u'])
+          for k in ('l:','p:','a5:'): print(k, sorted(((n,a[len(k):]) for a,n in T.items() if a.startswith(k)), reverse=True)[:20])" || true
       - name: 못 올린 건물의 까닭
         if: always()
         run: |
