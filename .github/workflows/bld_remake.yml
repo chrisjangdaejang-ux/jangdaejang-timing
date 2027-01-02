@@ -11,8 +11,8 @@ concurrency: { group: bld-remake, cancel-in-progress: false }
 env:
   BLD_RUN: '53242539923'      # 앞 판(cf64d338)의 결과 — 2027-01-07 낮까지. 없어지면 앞 판 코드로 원본에서 다시 만듦
   OLD: cf64d3384eba1247f4055e6593c29b6a64b92904
-  NEW: 11f9facf7998a7ed21d9d7ee58663b008284d96a
-  CALC_SHA: 1d9805ce274a82e361806916df9d681fda11484c
+  NEW: 7efc6460b80a3c2bf127b1c327f204f103d7068a
+  CALC_SHA: c808da5608913bc723b8f2c3f7f74dc48228174e
   PUB_SHA: 662dd25063a216c660f4b15e2e41fca10b0d6b2d
 jobs:
   remake:
