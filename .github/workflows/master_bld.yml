@@ -11,7 +11,7 @@ concurrency:
   group: master-bld
   cancel-in-progress: true
 env:
-  ENGINE_SHA: ac49c698aea670ecb8f5afab228f4f07494aa19a
+  ENGINE_SHA: cf64d3384eba1247f4055e6593c29b6a64b92904
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sido: ['11', '12', '26', '27', '28', '30', '31', '36', '41', '43', '44', '47', '48', '50', '51', '52']
+        sido: ['41', '12', '47', '11', '26', '27', '28', '30', '31', '36', '43', '44', '48', '50', '51', '52']
     steps:
       - &engine
         name: 엔진 불러오기 (비공개 저장소, 정한 판만)
