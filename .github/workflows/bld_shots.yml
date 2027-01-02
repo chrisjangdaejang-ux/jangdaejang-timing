@@ -1,0 +1,41 @@
+name: 건물별 화면 실제 자료 판정 (시험 — 공개하지 않음)
+# 실제 전국 건물 자료를 시험 기계 안의 화면에 붙여 지역 8곳 x PC·휴대폰을 숫자로 판정: 그려진 건물, 눌렀을 때 그 건물이 열리는 비율, 건물별로 바뀌는 확대 단계, 시간·크기.
+# 그림은 찍지 않고 어디에도 올리지 않음(아티팩트·보관함 쓰기 없음). 기록에는 시·군·구 이름과 건수·시간만. 비밀값을 하나도 쓰지 않음(건물 자료는 같은 저장소의 앞 실행 결과에서 읽음).
+# 서비스·gh-pages 는 바꾸지 않음. 공개 저장소라 실행 비용 0원.
+on:
+  push:
+    branches: [claude/master-bld-run]
+    paths: ['bld_shots/**', '.github/workflows/bld_shots.yml']
+permissions: { contents: read, actions: read }
+concurrency: { group: bld-shots, cancel-in-progress: false }
+env:
+  BLD_RUN: '53242539923'      # 전국 건물 기본 자료(#603 구판 cf64d338) — 2027-01-07 낮까지
+  CALC_SHA: 193d72ae350433670baf96024001987ed3170dc8
+  PUB_SHA: 662dd25063a216c660f4b15e2e41fca10b0d6b2d
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 전국 건물 자료 가운데 여섯 시·도
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -euo pipefail
+          for s in 11 28 41 47 50 52; do gh run download "$BLD_RUN" -R "$GITHUB_REPOSITORY" -n "bld-$s" -D "bld/$s"; tar xf "bld/$s/out.tar" -C "bld/$s"; rm "bld/$s/out.tar"; test -s "bld/$s/out/count.json"; done
+      - name: 화면 코드와 공개 자료(공개 저장소만)
+        run: |
+          set -euo pipefail
+          git init -q calc; git -C calc config gc.auto 0; git -C calc fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-calc.git "$CALC_SHA"; git -C calc checkout -q FETCH_HEAD; test "$(git -C calc rev-parse HEAD)" = "$CALC_SHA"
+          git init -q pub; git -C pub config gc.auto 0; git -C pub remote add origin https://github.com/chrisjangdaejang-ux/jangdaejang-data.git; git -C pub config remote.origin.promisor true; git -C pub config remote.origin.partialclonefilter blob:none
+          git -C pub fetch -q --depth 1 --filter=blob:none origin "$PUB_SHA"
+          git -C pub ls-tree -r "$PUB_SHA" -- data | awk -F'\t' '$2 ~ /^data\/[^\/]+\.json$/ || $2 ~ /^data\/(pmap|pmap\/[a-z]|bmap|comm|offi|villa|house|land|rent|rent\/[ov]|price)\/(index|s[0-9][0-9]|11680|47760|28720|50110|52210|41390|11710|11200)\.json$/' > ls.txt
+          awk '{print $3}' ls.txt | sort -u | git -C pub -c fetch.negotiationAlgorithm=noop fetch -q origin --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin
+          cut -f2 ls.txt | git -C pub checkout -q "$PUB_SHA" --pathspec-from-file=-; echo "공개 파일 $(wc -l < ls.txt)개"
+          mkdir -p /tmp/pw && cd /tmp/pw && npm install --ignore-scripts --no-save playwright@1.49.1 > /dev/null && npx playwright install --with-deps chromium > /dev/null
+      - name: 화면을 띄워 숫자로 판정(기록에는 지역 이름·건수·시간만)
+        env: { PLAYWRIGHT_PATH: /tmp/pw/node_modules/playwright, TAPS: '200' }
+        run: |
+          set -o pipefail
+          node calc/tools/allbld-screen-real.js "$(ls -d bld/*/out | paste -sd,)" pub/data | tee -a "$GITHUB_STEP_SUMMARY"
