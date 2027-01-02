@@ -10,7 +10,8 @@ on:
 permissions: { contents: read, actions: read }
 env:
   BLD_RUN: '53242539923'      # 전국 건물 기본 자료(#603) 실행 — 결과는 2027-01-07 낮까지
-  TABLE_SHA: 5dca53fe7e3a285cd775c1c1d1a87ddf05519dc7
+  LOT_SHA: c1cbaf1913944be8758e9ab7eca1a03f8d24ad12      # 토지 담당의 지적도 도구
+  TABLE_SHA: c32f25a244db38933bdf0702847e90841041b20c
 jobs:
   pick:
     runs-on: ubuntu-latest
@@ -31,7 +32,7 @@ jobs:
           for p in parts:
               c = json.load(open(f'verify/{p}.json')); g = c.get('sgg') or []
               assert re.fullmatch('[0-9a-f]{40}', c['engine']) and all(re.fullmatch(r'(scripts|data)/[\w./-]+', x) and '..' not in x for x in c['files'])
-              for s in sorted({x[:2] for x in g}) or ALL: m.append({'part': p, 'sido': s, 'sgg': ','.join(x for x in g if x[:2] == s), 'bld': bool(c.get('bld')), 'engine': c['engine'], 'files': ' '.join(c['files'])})
+              for s in sorted({x[:2] for x in g}) or ALL: m.append({'part': p, 'sido': s, 'sgg': ','.join(x for x in g if x[:2] == s), 'bld': bool(c.get('bld')), 'lot': bool(c.get('lot')), 'engine': c['engine'], 'files': ' '.join(c['files'])})
           print('m=' + json.dumps(m)); print(f'n={len(m)}'); R = []
           if 'verify/R.json' in sys.argv[1].split():
               c = json.load(open('verify/R.json')); assert all(re.fullmatch('[0-9a-f]{40}', c[k]) for k in ('old', 'new')); R = [{'sido': x, 'old': c['old'], 'new': c['new']} for x in c['sido'] if x in ALL]
@@ -49,16 +50,29 @@ jobs:
       - { uses: actions/setup-python@v5, with: { python-version: '3.12' } }
       - { uses: actions/setup-node@v4, with: { node-version: '22' } }
       - name: 엔진 파일(비공개 저장소, 정한 판의 정한 파일만)
-        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}', SHA: '${{ matrix.x.engine }}', FILES: '${{ matrix.x.files }}' }
+        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}', SHA: '${{ matrix.x.engine }}', LOT: '${{ matrix.x.lot }}', FILES: '${{ matrix.x.files }}' }
         run: |
           git init -q engine && cd engine
           git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$SHA"
-          test "$(git rev-parse FETCH_HEAD)" = "$SHA" && git checkout -q FETCH_HEAD -- $FILES && rm -rf .git
+          test "$(git rev-parse FETCH_HEAD)" = "$SHA" && git checkout -q FETCH_HEAD -- $FILES
+          if [ "$LOT" = true ]; then      # 연속지적도 받기 도구(토지 담당이 확인한 판)
+            git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$LOT_SHA"
+            test "$(git rev-parse FETCH_HEAD)" = "$LOT_SHA" && git checkout -q FETCH_HEAD -- scripts/land_bulk.py data/lot_src.json; fi
+          rm -rf .git
       - name: 전국 건물 자료(그 시·도)
         if: matrix.x.bld
         uses: actions/download-artifact@v4
         with: { name: 'bld-${{ matrix.x.sido }}', path: bld, run-id: '${{ env.BLD_RUN }}', github-token: '${{ github.token }}' }
       - { if: matrix.x.bld, run: 'tar xf bld/out.tar -C bld && rm bld/out.tar' }
+      # 연속지적도(국토교통부, 시·도 하나): 한 번 받으면 저장해 두고 다시 씀(드라이브 하루 한도)
+      - if: matrix.x.lot
+        id: lot
+        uses: actions/cache@v4
+        with: { path: srcl, key: 'lot-20261208-${{ matrix.x.sido }}' }
+      - if: matrix.x.lot && steps.lot.outputs.cache-hit != 'true'
+        run: python engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.x.sido }} srcl
+      - if: matrix.x.lot
+        run: pip install -q pyshp pyproj
       - name: 검사(비밀값 없이)
         env: { SIDO: '${{ matrix.x.sido }}', SGG: '${{ matrix.x.sgg }}', BLD: bld/out, OUT: 'res/${{ matrix.x.part }}_${{ matrix.x.sido }}.json', PART: '${{ matrix.x.part }}' }
         run: mkdir -p res && source verify/lib.sh && source "verify/$PART.sh"
@@ -89,10 +103,12 @@ jobs:
         run: |
           tar xf was/out.tar -C was && rm was/out.tar; python old/scripts/master_bld.py build src a > /dev/null
           python - <<'P'
-          import json
-          a, b = (json.load(open(p + '/count.json')) for p in ('was/out', 'a')); k = ('files', 'sgg', 'sum', 'body')
+          import json, sys
+          sys.path.insert(0, 'new/scripts'); import master_bld as M
+          a, b = (json.load(open(p + '/count.json')) for p in ('was/out', 'a'))
           for f in a['files']: print('[원본 지문]', f['name'], f['sha256'], f'{f["rows"]:,}줄')
-          bad = [x for x in k if a.get(x) != b.get(x)]; print('[다시 만들기]', '저장된 결과와 모두 같음' if not bad else '다름: ' + ', '.join(bad)); raise SystemExit(bool(bad))
+          bad = [k for k in ('files', 'sgg', 'sum') if a.get(k) != b.get(k)]      # body 는 구판에서 압축 파일(만든 시각 포함)의 지문이라 견주지 않고, 아래에서 내용을 건물 하나하나 견줌
+          n = M.same('was/out', 'a'); print('[다시 만들기]', '다름: ' + ', '.join(bad) if bad else f"바뀐 건물 {n['값이 바뀐 건물']:,}" if n['값이 바뀐 건물'] else f"저장된 결과와 내용이 모두 같음({n['건물']:,}동)"); raise SystemExit(bool(bad or n['값이 바뀐 건물']))
           P
       - name: 새 판 앞뒤 대조(건물 수·번호·주소·자리·모양은 같아야 함)
         run: |
