@@ -1,4 +1,4 @@
-name: 건물·표제부 번호 규칙 찾기 (시험 — 공개하지 않음, 건수만)
+name: 건물·표제부 번호로 이은 짝의 값과 허용 폭 (시험 — 공개하지 않음, 건수만)
 # 총괄 2027-01-02 13:25 '코드보다 원자료 분석표 먼저'. 이 가지에서만 돌고 main 에 넣지 않음. 지번·번호·이름 원문은 적지 않고 건수만 기록에 남김. 결과 파일·원본을 올리지 않음.
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        sido: ['50', '28', '41', '11', '36']
+        sido: ['50', '28', '47', '11', '36', '30', '41', '12', '26', '27', '31', '43', '44', '48', '51', '52']
     steps:
       - &code
         uses: actions/checkout@v4
@@ -58,5 +58,5 @@ jobs:
         with:
           path: src
           key: bld-20261209-${{ matrix.sido }}
-      - name: 번호 규칙
-        run: time python audit_link/link_audit.py "$(ls src/AL_D010_*.zip)" tsrc/title.zip b.json && echo "@@JSON" && tr -d '\n' < b.json | fold -w 30000
+      - name: 짝과 허용 폭
+        run: time python audit_link/acc_audit.py "$(ls src/AL_D010_*.zip)" tsrc/title.zip b.json && echo "@@JSON" && tr -d '\n' < b.json | fold -w 30000
