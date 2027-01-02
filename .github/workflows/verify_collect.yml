@@ -1,0 +1,60 @@
+name: 고친 수집기를 실제 응답으로 시험 (시험 — 공개하지 않음)
+# 대표 승인 2027-01-02 14:19(DATA_GO_KR_KEY 사용)·14:36(시험 가지에서 실행)의 이어지는 일. main 아님. 수집본·서비스·gh-pages·R2 에 아무것도 쓰지 않음.
+# 열쇠 DATA_GO_KR_KEY 는 '국토부에 묻기' 단계 하나에만. 지난 대조 장부(molit-<종류>)는 읽기만 하고 새로 올리지 않음. 기록에는 시·군·구 코드·달·건수·까닭만.
+# verify/collect.json {"kinds": [...], "budget": {"종류": 호출 수}, "minutes": 분}. 같은 날 국토부 대조(verify-molit)가 쓴 호출과 합쳐 하루 상한 9,500 안이어야 함 → 대조가 끝난 다음 날 0시 뒤에 올릴 것
+on:
+  push:
+    branches: [claude/master-bld-run]
+    paths: ['verify/collect.json']
+permissions: { contents: read, actions: read }
+concurrency: { group: verify-collect, cancel-in-progress: false }
+env: { CHECK_SHA: 582bd257ff38cfe2a17cfd7434ba46e5d22010c3, COLLECT_SHA: c3cc433511518b4817db47bf0b98ec46031b0b84 }
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: { k: '${{ steps.p.outputs.k }}', b: '${{ steps.p.outputs.b }}', m: '${{ steps.p.outputs.m }}' }
+    steps:
+      - &src
+        uses: actions/checkout@v4
+        with: { sparse-checkout: verify, fetch-depth: 1, persist-credentials: false }
+      - id: p
+        run: |
+          python3 - <<'P' >> "$GITHUB_OUTPUT"
+          import json
+          ALL = 'trade rent villa rh_rent sh_rent offi_rent offi_trade nrg_trade indu_trade land_trade sh_trade silv_trade'.split()
+          c = json.load(open('verify/collect.json')); k = c['kinds']; b = c['budget']; m = c['minutes']
+          assert k and len(set(k)) == len(k) and set(k) <= set(ALL) and type(m) is int and 3 <= m <= 150
+          assert all(type(b.get(x)) is int and 1 <= b[x] <= 3500 for x in k)
+          print('k=' + json.dumps(k)); print('b=' + json.dumps(b)); print(f'm={m}')
+          P
+  probe:
+    needs: pick
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy: { fail-fast: false, max-parallel: 4, matrix: { kind: '${{ fromJSON(needs.pick.outputs.k) }}' } }
+    name: 실제 응답 시험 ${{ matrix.kind }}
+    env: { KIND: '${{ matrix.kind }}', MINUTES: '${{ needs.pick.outputs.m }}', CALLS: '${{ fromJSON(needs.pick.outputs.b)[matrix.kind] }}' }
+    steps:
+      - *src
+      - { uses: actions/setup-python@v5, with: { python-version: '3.12' } }
+      - run: pip install -q requests
+      - name: 엔진 파일(정한 판의 정한 파일만)
+        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}' }
+        run: |
+          git init -q engine && git -C engine config gc.auto 0 && git -C engine config maintenance.auto false && cd engine
+          take() { git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$1"; test "$(git rev-parse FETCH_HEAD)" = "$1"; shift; git checkout -q FETCH_HEAD -- "$@"; }
+          take "$CHECK_SHA" scripts/molit_check.py scripts/count_audit.py
+          take "$COLLECT_SHA" scripts/collect.py scripts/common.py scripts/brand.py
+          for i in 1 2 3 4 5; do rm -rf .git && break; sleep 2; done; test ! -e .git
+      - name: 지난 대조 장부 읽어 오기(없으면 코드 확인만 함)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p led
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=molit-$KIND&per_page=100" --jq '[.artifacts[]|select(.expired|not)|select(.workflow_run.head_branch=="claude/master-bld-run")]|sort_by(.created_at)|last|.id // empty')
+          if [ -n "$ID" ]; then gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > led.zip && python3 -m zipfile -e led.zip led && ls led/*.json; else echo "장부 없음 — 누락 의심 칸은 보지 못함"; fi
+      - name: 원자료 받기(열쇠 없이)
+        run: bash verify/C2.sh get
+      - name: 국토부에 묻기(열쇠를 주는 단 하나의 단계)
+        env: { DATA_GO_KR_KEY: '${{ secrets.DATA_GO_KR_KEY }}' }
+        run: python3 verify/C3.py engine/scripts "git:$RUNNER_TEMP/c2_raw@HEAD:data" "$KIND" "led/$KIND.json" verify/lag.json --budget "$CALLS" --minutes "$MINUTES"
