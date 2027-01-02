@@ -1,6 +1,6 @@
 name: 비공개 보관함에 전국 건물 자료 옮기기 (시험 가지에서만)
-# 대표 승인 2027-01-02 14:36: 이미 등록된 R2 열쇠로 비공개 보관함을 새로 만들어 전국 건물 정리본·지번별 위치표를 저장.
-# 공개 보관함(jipyebo-data)은 크기만 세고 고치지 않음. 기록에는 크기·지문만. 열쇠는 이 작업의 한 단계에만 줌. 무료 10GB 를 넘을 것 같으면 올리지 않고 멈춤.
+# 대표 승인 2027-01-02 14:36: 비공개 보관함에 전국 건물 정리본·지번별 위치표를 저장. 보관함 jipyebo-private 와 그 보관함만 쓰는 전용 열쇠는 대표가 만듦(15:30).
+# 공개 보관함(jipyebo-data)은 건드리지 않고, 전용 열쇠로 그쪽이 열리지 않는지도 확인. 기록에는 크기·지문만. 열쇠는 이 작업의 한 단계에만 줌. 무료 10GB 를 넘을 것 같으면 올리지 않고 멈춤.
 on:
   push:
     branches: [claude/master-bld-run]
@@ -16,8 +16,8 @@ jobs:
         with: { pattern: 'bld-*', path: in, run-id: '53242539923', github-token: '${{ github.token }}' }
       - name: 비공개 보관함 만들고 올리고 다시 받아 대조
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRIV_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRIV_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           AWS_DEFAULT_REGION: auto
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
@@ -29,12 +29,12 @@ jobs:
           E=$(python3 -c "import sys,urllib.parse as u;x=u.urlsplit(sys.argv[1]);print(f'{x.scheme}://{x.netloc}')" "$E"); echo "::add-mask::$E"; echo "::add-mask::${E#https://}"
           why() { echo "실패($1): $(grep -oE '\([A-Za-z0-9]+\) when calling the [A-Za-z0-9]+' err.txt | head -1)" >&2; }
           s3() { aws --endpoint-url "$E" "$@" 2>err.txt || { why "$2"; return 1; }; }
-          D=$(python3 -c "import sys,urllib.parse as u;print((u.urlsplit(sys.argv[1]).path.strip('/').split('/')[0]) or 'jipyebo-data')" "$R2_ENDPOINT")
           [ "$(ls in | wc -l)" -ge 16 ] || { echo "받은 묶음이 모자람"; exit 1; }
-          if aws --endpoint-url "$E" s3api head-bucket --bucket $B >/dev/null 2>&1; then echo "보관함 있음"; else s3 s3api create-bucket --bucket $B >/dev/null; echo "비공개 보관함을 새로 만듦"; fi
+          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "전용 열쇠가 등록되지 않음"; exit 1; }
+          if aws --endpoint-url "$E" s3 ls s3://jipyebo-data/ >/dev/null 2>&1; then echo "전용 열쇠가 공개 보관함까지 열림 — 권한을 좁혀야 함"; exit 1; else echo "전용 열쇠로 공개 보관함은 열리지 않음(맞음)"; fi
           size() { s3 s3 ls --recursive --summarize "s3://$1" | awk '/Total Size:/{print $3}'; }
-          U=$(size "$D"); V=$(size $B); N=$(du -sb in | cut -f1)
-          python3 -c "import sys;u,v,n=(int(x or 0) for x in sys.argv[1:]);g=1e9;print(f'지금 공개 {u/g:.2f}GB · 비공개 {v/g:.2f}GB · 올릴 것 {n/g:.2f}GB');assert u>0,'공개 보관함 크기를 못 셈';assert u+v+n<9.0*g,'무료 한도에 가까워 올리지 않음'" "$U" "$V" "$N"
+          V=$(size $B); N=$(du -sb in | cut -f1)
+          python3 -c "import sys;v,n=(int(x or 0) for x in sys.argv[1:]);g=1e9;print(f'비공개 {v/g:.2f}GB · 올릴 것 {n/g:.2f}GB');assert v+n<8.0*g,'무료 한도에 가까워 올리지 않음'" "$V" "$N"      # 공개 보관함 약 0.6GB(대표 화면 15:32)
           c=$(curl -s -o /dev/null -w '%{http_code}' "$E/$B?list-type=2"); echo "열쇠 없이 열어 보기: $c"; [ "$c" != 200 ]
           (cd in && find . -type f | sort | xargs sha256sum) > SHA256SUMS
           s3 s3 cp --recursive --only-show-errors in "s3://$B/$P/"; s3 s3 cp --only-show-errors SHA256SUMS "s3://$B/$P/SHA256SUMS"
