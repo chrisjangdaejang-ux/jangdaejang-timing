@@ -42,10 +42,10 @@ jobs:
         with: { path: tsrc, key: title-202611-v1, fail-on-cache-miss: true }
       - name: ① 새 줄에서 한꺼번에 빈 칸
         if: '!cancelled()'
-        run: python engine/scripts/bld_probe.py fields src tsrc/title.zip 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | cut -d: -f1 | cut -c1-60; exit 1; }
+        run: python engine/scripts/bld_probe.py fields src tsrc/title.zip 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | sed 's/[^A-Za-z].*//' | cut -c1-60; exit 1; }
       - name: ③ 모양 밖 점의 까닭
         if: "!cancelled() && matrix.sido == '41'"
-        run: python engine/scripts/bld_probe.py spot src 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | cut -d: -f1 | cut -c1-60; exit 1; }
+        run: python engine/scripts/bld_probe.py spot src 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | sed 's/[^A-Za-z].*//' | cut -c1-60; exit 1; }
       - if: '!cancelled()'
         run: rm -rf src
       - uses: actions/download-artifact@v4
@@ -63,4 +63,4 @@ jobs:
           python engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.sido }} srcl
       - name: ② 지적도에 없는 거래 지번
         if: '!cancelled()'
-        run: python engine/scripts/bld_probe.py lots bld/out pub/data calc/assets/bjd-code.json "$(ls srcl/*.zip)" tsrc/title.zip ${{ matrix.sido }} 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | cut -d: -f1 | cut -c1-60; exit 1; }
+        run: python engine/scripts/bld_probe.py lots bld/out pub/data calc/assets/bjd-code.json "$(ls srcl/*.zip)" tsrc/title.zip ${{ matrix.sido }} 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | sed 's/[^A-Za-z].*//' | cut -c1-60; exit 1; }
