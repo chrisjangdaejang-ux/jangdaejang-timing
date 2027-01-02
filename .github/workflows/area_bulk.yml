@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
@@ -45,10 +47,7 @@ jobs:
       - name: 청약홈 공식 공급면적과 대조(공개 자료, 저장 안 함)
         run: |
           curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/main/data/presale_ty.json" -o presale_ty.json
-          python -W ignore engine/scripts/area_official.py parts presale_ty.json 400
-      - name: 모르는 말 세기
-        if: always()
-        run: python -W ignore engine/scripts/area_bulk.py words parts 600
+          python -W ignore engine/scripts/area_official.py parts presale_ty.json 400 > off.log 2>&1 || { echo '대조 실패(기록은 공개하지 않음)'; exit 1; }   # 단지 이름이 찍히던 줄을 공개 기록에 남기지 않음
       - name: 평형 계산(예전·새 규칙)
         run: |
           STRUCT_PUB=old python -W ignore engine/scripts/area_bulk.py build parts hubold 2026-11-30
@@ -67,4 +66,7 @@ jobs:
           cd engine && git -c "$A" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git main
           rm -rf data/private/structure/hub && git checkout -q FETCH_HEAD -- data/private/structure && ls data/private/structure/hub | wc -l && cd ..
           (cd pub && git sparse-checkout set --no-cone /data/price/ /data/supply/)
-          STRUCT_PRIVATE=$PWD/engine/data/private/structure python -W ignore engine/scripts/supply_release.py make hub presale_ty.json pub/data bulk-202611 "$SRC_SHA"
+          STRUCT_PRIVATE=$PWD/engine/data/private/structure python -W ignore engine/scripts/supply_release.py make hub presale_ty.json pub/data bulk-202611 "$SRC_SHA" > rel.log 2>&1 || { echo '판 만들기 실패(기록은 공개하지 않음)'; exit 1; }
+          grep -E '^\[평형 판\] (pass|G[1-8] )' rel.log | cut -c1-400 || true
+          STRUCT_PRIVATE=$PWD/engine/data/private/structure python -W ignore live_split.py engine/scripts pub/data hub presale_ty.json bulk-202611 > live.log 2>&1 || { echo '나눠 세기 실패(기록은 공개하지 않음)'; tail -1 live.log | cut -d: -f1; exit 1; }
+          grep -E '^\[공개 중 기준\]' live.log
