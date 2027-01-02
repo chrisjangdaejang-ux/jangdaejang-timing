@@ -11,7 +11,7 @@ permissions: { contents: read, actions: read }
 env:
   BLD_RUN: '53242539923'      # 전국 건물 기본 자료(#603) 실행 — 결과는 2027-01-07 낮까지
   LOT_SHA: c1cbaf1913944be8758e9ab7eca1a03f8d24ad12      # 토지 담당의 지적도 도구
-  TABLE_SHA: c32f25a244db38933bdf0702847e90841041b20c
+  TABLE_SHA: 592b66f7aa0cb53f933966b47701acc34bf6d1d1
 jobs:
   pick:
     runs-on: ubuntu-latest
@@ -42,8 +42,8 @@ jobs:
     needs: pick
     if: needs.pick.outputs.n != '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy: { fail-fast: false, matrix: { x: '${{ fromJSON(needs.pick.outputs.m) }}' } }
+    timeout-minutes: 240
+    strategy: { fail-fast: false, max-parallel: 3, matrix: { x: '${{ fromJSON(needs.pick.outputs.m) }}' } }
     name: ${{ matrix.x.part }} ${{ matrix.x.sido }}
     steps:
       - *src
@@ -64,12 +64,8 @@ jobs:
         uses: actions/download-artifact@v4
         with: { name: 'bld-${{ matrix.x.sido }}', path: bld, run-id: '${{ env.BLD_RUN }}', github-token: '${{ github.token }}' }
       - { if: matrix.x.bld, run: 'tar xf bld/out.tar -C bld && rm bld/out.tar' }
-      # 연속지적도(국토교통부, 시·도 하나): 한 번 받으면 저장해 두고 다시 씀(드라이브 하루 한도)
+      # 연속지적도(국토교통부, 시·도 하나): 전국이면 10GB 를 넘어 저장하지 않고, 이 실행 안에서만 쓰고 지움(실행기는 끝나면 사라짐)
       - if: matrix.x.lot
-        id: lot
-        uses: actions/cache@v4
-        with: { path: srcl, key: 'lot-20261208-${{ matrix.x.sido }}' }
-      - if: matrix.x.lot && steps.lot.outputs.cache-hit != 'true'
         run: python engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.x.sido }} srcl
       - if: matrix.x.lot
         run: pip install -q pyshp pyproj
