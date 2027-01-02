@@ -1,1 +1,1 @@
-{"kinds": ["indu_trade"], "minutes": 11, "first": true}
+{"kinds": ["trade","rent","villa","rh_rent","sh_rent","offi_rent","offi_trade","nrg_trade","indu_trade","land_trade","sh_trade","silv_trade"], "minutes": 300, "first": true}

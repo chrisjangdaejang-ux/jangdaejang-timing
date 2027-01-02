@@ -8,7 +8,7 @@ on:
     paths: ['verify/molit.json']
 permissions: { contents: read, actions: read }
 concurrency: { group: verify-molit, cancel-in-progress: false }
-env: { ENGINE_SHA: 5a3fc8550dec07aae71f599bdbd96efb87187c41 }
+env: { ENGINE_SHA: 582bd257ff38cfe2a17cfd7434ba46e5d22010c3 }
 jobs:
   pick:
     runs-on: ubuntu-latest
@@ -31,7 +31,7 @@ jobs:
     needs: pick
     runs-on: ubuntu-latest
     timeout-minutes: 345
-    strategy: { fail-fast: false, max-parallel: 12, matrix: { kind: '${{ fromJSON(needs.pick.outputs.k) }}' } }
+    strategy: { fail-fast: false, max-parallel: 4, matrix: { kind: '${{ fromJSON(needs.pick.outputs.k) }}' } }
     name: 국토부 ${{ matrix.kind }}
     env: { KIND: '${{ matrix.kind }}', MINUTES: '${{ needs.pick.outputs.m }}' }
     steps:

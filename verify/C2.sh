@@ -15,5 +15,6 @@ run)
   for s in 1 2 3; do      # 앞 단계가 남아 있으면 그날 몫을 거기서 다 쓰고, 끝났으면 부르지 않고 지나감
     left=$((MINUTES - SECONDS / 60)); [ "$left" -gt 2 ] || break
     python3 "$GITHUB_WORKSPACE/engine/scripts/molit_check.py" run "git:$PWD/c2_raw@HEAD:data" --stage $s --kind "$KIND" --ledger "$LEDGER" --minutes "$left" --jobs 4
-  done ;;
+  done
+  env -u DATA_GO_KR_KEY python3 "$GITHUB_WORKSPACE/engine/scripts/molit_check.py" cause "git:$PWD/c2_raw@HEAD:data" --ledgers "$LEDGER" ;;      # 요약은 열쇠 없이
 esac
