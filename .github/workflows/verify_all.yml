@@ -11,7 +11,7 @@ permissions: { contents: read, actions: read }
 env:
   BLD_RUN: '53242539923'      # 전국 건물 기본 자료(#603) 실행 — 결과는 2027-01-07 낮까지
   LOT_SHA: c1cbaf1913944be8758e9ab7eca1a03f8d24ad12      # 토지 담당의 지적도 도구
-  TABLE_SHA: c496047bbba8b370c80a2f09328463e795fadb79
+  TABLE_SHA: 2cfa657eed67e1e36f1c7b759e78fd5973e92800
 jobs:
   pick:
     runs-on: ubuntu-latest
