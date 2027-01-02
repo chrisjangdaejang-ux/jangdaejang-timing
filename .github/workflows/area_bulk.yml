@@ -69,5 +69,5 @@ jobs:
           (cd pub && git sparse-checkout set --no-cone /data/price/ /data/supply/)
           STRUCT_PRIVATE=$PWD/engine/data/private/structure python -W ignore engine/scripts/supply_release.py make hub presale_ty.json pub/data bulk-202611 "$SRC_SHA" > rel.log 2>&1 || { echo '판 만들기 실패(기록은 공개하지 않음)'; exit 1; }
           grep -E '^\[평형 판\] (pass|G[1-8] )' rel.log | cut -c1-400 || true
-          STRUCT_PRIVATE=$PWD/engine/data/private/structure python -W ignore live_split.py engine/scripts pub/data hub presale_ty.json bulk-202611 > live.log 2>&1 || { echo '나눠 세기 실패(기록은 공개하지 않음)'; tail -1 live.log | cut -d: -f1; exit 1; }
-          grep -E '^\[공개 중 기준\]' live.log
+          STRUCT_PRIVATE=$PWD/engine/data/private/structure python -W ignore pyeong_states.py engine/scripts pub/data hub presale_ty.json bulk-202611 > live.log 2>&1 || { echo '나눠 세기 실패(기록은 공개하지 않음)'; tail -1 live.log | cut -d: -f1; exit 1; }
+          grep -E '^\[평형 상태\]' live.log
