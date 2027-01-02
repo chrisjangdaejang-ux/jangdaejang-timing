@@ -1,0 +1,62 @@
+name: 국토교통부 원자료 대조 (시험 — 공개하지 않음)
+# 대표 승인 2027-01-02 14:19(DATA_GO_KR_KEY 사용)·14:36(시험 가지에서 실행). main 아님. 서비스·gh-pages·R2 에 올리지 않음.
+# 열쇠 DATA_GO_KR_KEY 는 '국토부에 묻기' 단계 하나에만 줌. 명령줄·로그·아티팩트에 적지 않음. 장부에는 시·군·구 코드·달·건수·지문·까닭만.
+# verify/molit.json {"kinds": [...], "minutes": n, "first": true|false} 을 고쳐 올리면 그 종류만 돈다. first 는 장부가 아직 없는 맨 처음에만 true
+on:
+  push:
+    branches: [claude/master-bld-run]
+    paths: ['verify/molit.json']
+permissions: { contents: read, actions: read }
+concurrency: { group: verify-molit, cancel-in-progress: false }
+env: { ENGINE_SHA: 5a3fc8550dec07aae71f599bdbd96efb87187c41 }
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: { k: '${{ steps.p.outputs.k }}', m: '${{ steps.p.outputs.m }}', f: '${{ steps.p.outputs.f }}' }
+    steps:
+      - &src
+        uses: actions/checkout@v4
+        with: { sparse-checkout: verify, fetch-depth: 1, persist-credentials: false }
+      - id: p
+        run: |
+          python3 - <<'P' >> "$GITHUB_OUTPUT"
+          import json
+          ALL = 'trade rent villa rh_rent sh_rent offi_rent offi_trade nrg_trade indu_trade land_trade sh_trade silv_trade'.split()
+          c = json.load(open('verify/molit.json')); k = c['kinds']; m = c['minutes']
+          assert k and len(set(k)) == len(k) and set(k) <= set(ALL) and type(m) is int and 3 <= m <= 300 and type(c['first']) is bool
+          print('k=' + json.dumps(k)); print(f'm={m}'); print('f=' + str(c['first']).lower())
+          P
+  molit:
+    needs: pick
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy: { fail-fast: false, max-parallel: 12, matrix: { kind: '${{ fromJSON(needs.pick.outputs.k) }}' } }
+    name: 국토부 ${{ matrix.kind }}
+    env: { KIND: '${{ matrix.kind }}', MINUTES: '${{ needs.pick.outputs.m }}' }
+    steps:
+      - *src
+      - { uses: actions/setup-python@v5, with: { python-version: '3.12' } }
+      - run: pip install -q requests
+      - name: 엔진 파일(정한 판의 정한 파일만)
+        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}' }
+        run: |
+          git init -q engine && cd engine
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA" && git checkout -q FETCH_HEAD -- scripts/molit_check.py scripts/count_audit.py scripts/common.py && rm -rf .git
+      - name: 지난 장부 이어받기(있는데 못 받으면 멈춤, 처음이 아닌데 없으면 멈춤)
+        env: { GH_TOKEN: '${{ github.token }}', FIRST: '${{ needs.pick.outputs.f }}' }
+        run: |
+          mkdir -p led
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=molit-$KIND&per_page=100" --jq '[.artifacts[]|select(.expired|not)|select(.workflow_run.head_branch=="claude/master-bld-run")]|sort_by(.created_at)|last|.id // empty')
+          if [ -n "$ID" ]; then gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > led.zip && python3 -m zipfile -e led.zip led && ls led/*.json > /dev/null && echo "지난 장부를 이어받음"
+          elif [ "$FIRST" = true ]; then echo "처음 — 새 장부"
+          else echo "지난 장부가 없음 — 같은 칸을 또 부르지 않게 멈춤"; exit 1; fi
+      - name: 원자료 받기(열쇠 없이)
+        run: bash verify/C2.sh get
+      - name: 국토부에 묻기(열쇠를 주는 단 하나의 단계)
+        env: { DATA_GO_KR_KEY: '${{ secrets.DATA_GO_KR_KEY }}' }
+        run: LEDGER="$GITHUB_WORKSPACE/led/$KIND.json" bash verify/C2.sh run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'molit-${{ matrix.kind }}', path: 'led/${{ matrix.kind }}.json', retention-days: 30, if-no-files-found: warn }
