@@ -1,0 +1,62 @@
+name: 건물·표제부 번호 규칙 찾기 (시험 — 공개하지 않음, 건수만)
+# 총괄 2027-01-02 13:25 '코드보다 원자료 분석표 먼저'. 이 가지에서만 돌고 main 에 넣지 않음. 지번·번호·이름 원문은 적지 않고 건수만 기록에 남김. 결과 파일·원본을 올리지 않음.
+on:
+  push:
+    branches: [claude/master-title-run]
+    paths: ['audit_link/**', '.github/workflows/title_link.yml']
+permissions:
+  contents: read
+concurrency:
+  group: title-link
+  cancel-in-progress: true
+env:
+  ENGINE_SHA: 1146e9eb21624237493f254197054ab1560690ab
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        sido: ['50', '28', '41', '11', '36']
+    steps:
+      - &code
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: audit_link
+          persist-credentials: false
+      - &engine
+        name: 원본 목록 불러오기 (비공개 저장소, 정한 판만)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          git init -q engine && cd engine
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
+          git checkout -q FETCH_HEAD -- scripts/master_bld.py scripts/master_title.py data/master_src.json data/title_src.json && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
+      - &py
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - &pip
+        run: pip install -q pyshp pyproj
+      - uses: actions/cache/restore@v4
+        with:
+          path: tsrc
+          key: title-202611-v1
+          fail-on-cache-miss: true
+      - id: c
+        uses: actions/cache/restore@v4
+        with:
+          path: src
+          key: bld-20261209-${{ matrix.sido }}
+      - name: 건물 원본 받기(저장해 둔 것이 없을 때만)
+        if: steps.c.outputs.cache-hit != 'true'
+        run: python engine/scripts/master_bld.py fetch engine/data/master_src.json ${{ matrix.sido }} src
+      - if: steps.c.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: src
+          key: bld-20261209-${{ matrix.sido }}
+      - name: 번호 규칙
+        run: time python audit_link/link_audit.py "$(ls src/AL_D010_*.zip)" tsrc/title.zip b.json && echo "@@JSON" && tr -d '\n' < b.json | fold -w 30000
