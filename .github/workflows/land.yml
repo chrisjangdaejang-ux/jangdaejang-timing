@@ -9,16 +9,16 @@ concurrency:
   group: land-bulk
   cancel-in-progress: true
 env:
-  ENGINE_SHA: 2a1a6edd9906d191ccfabb83ca6842322ef5c4d8
+  ENGINE_SHA: c1cbaf1913944be8758e9ab7eca1a03f8d24ad12
 jobs:
   land:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
-      max-parallel: 3      # 정기 갱신·배포가 쓸 자리를 남김
+      max-parallel: 1      # 정기 갱신·배포가 쓸 자리를 남김
       matrix:
-        sido: ['11', '12', '26', '27', '28', '30', '31', '36', '41', '43', '44', '47', '48', '50', '51', '52']
+        sido: ['36', '30', '31', '28', '27', '26', '50', '51', '12', '52', '43', '44', '48', '47', '41', '11']
     steps:
       - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
         env:
@@ -36,9 +36,9 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: 3      # 정기 갱신·배포가 쓸 자리를 남김
+      max-parallel: 1      # 정기 갱신·배포가 쓸 자리를 남김
       matrix:
-        sido: ['11', '12', '26', '27', '28', '30', '31', '36', '41', '43', '44', '47', '48', '50', '51', '52']
+        sido: ['36', '30', '31', '28', '27', '26', '50', '51', '12', '52', '43', '44', '48', '47', '41', '11']
     steps:
       - name: 엔진 불러오기 (비공개 저장소, 정한 판만)
         env:
@@ -47,5 +47,6 @@ jobs:
           git init -q engine && cd engine
           git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$ENGINE_SHA"
           git checkout -q FETCH_HEAD && test "$(git rev-parse FETCH_HEAD)" = "$ENGINE_SHA"
-      - run: pip install -q pyshp shapely && python3 engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.sido }} srcl
+      - run: pip install -q pyshp shapely
+      - run: python3 engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.sido }} srcl
       - run: python3 -W ignore engine/scripts/land_bulk.py lot "$(ls srcl/*.zip)"
