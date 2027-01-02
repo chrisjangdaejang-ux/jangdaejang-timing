@@ -5,6 +5,7 @@ name: 전국 건물 기본 자료 만들기 (시험 — 공개하지 않음)
 on:
   push:
     branches: [claude/master-bld-run]
+    paths: ['bld-run.txt']      # 전국 건물을 다시 만들 때만 이 파일을 고침(검사 글만 고칠 때 다시 돌지 않게)
 permissions:
   contents: read
 concurrency:
