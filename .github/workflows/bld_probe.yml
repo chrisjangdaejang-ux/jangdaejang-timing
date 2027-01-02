@@ -1,0 +1,66 @@
+name: 건물 원본 전국 세기 (시험 — 건수만, 아무것도 공개하지 않음)
+# 시·도 16곳마다: ① 같은 건물의 새 줄에서 한꺼번에 빈 칸이 있는가(대장과 견줌) ② 거래 지번이 지적도에 없는 곳과 공식 근거 ③ 모양 밖 점의 까닭(경기만)
+# 결과는 기록의 건수뿐(번호·지번·이름·좌표 없음). 서비스·gh-pages·R2·main 은 바꾸지 않음. 공개 저장소라 실행 비용 0원.
+# 비밀값 PUBLISH_TOKEN 은 비공개 엔진에서 정한 판의 정한 파일을 받는 단계 하나에만 줌.
+on:
+  push:
+    branches: [claude/master-bld-run]
+    paths: ['bld_probe/**', '.github/workflows/bld_probe.yml']
+permissions: { contents: read, actions: read }
+concurrency: { group: bld-probe, cancel-in-progress: false }
+env:
+  BLD_RUN: '53242539923'      # 건물 자료(cf64d338) — 2027-01-07 낮까지
+  PROBE: 69104b0f041abad3daa496bd781b0f89d9f54b5b      # engine #603: master_bld.py, bld_probe.py, 행정구역 자료
+  LOTXY: 901917b59d12ed1ec11161d74e4675b26338a5a6      # engine #643: lotxy.py
+  LOT_SHA: c1cbaf1913944be8758e9ab7eca1a03f8d24ad12      # 토지 담당의 지적도 도구
+  PUB_SHA: 662dd25063a216c660f4b15e2e41fca10b0d6b2d
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy: { fail-fast: false, max-parallel: 6, matrix: { sido: ['50', '28', '41', '11', '12', '26', '27', '30', '31', '36', '43', '44', '47', '48', '51', '52'] } }
+    name: 세기 ${{ matrix.sido }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: bld_probe, fetch-depth: 1, persist-credentials: false }
+      - { uses: actions/setup-python@v5, with: { python-version: '3.12' } }
+      - run: pip install -q pyshp pyproj
+      - name: 엔진 파일(비공개 저장소, 정한 판의 정한 파일만)
+        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}' }
+        run: |
+          set -euo pipefail
+          git init -q engine; git -C engine config gc.auto 0; git -C engine config maintenance.auto false; cd engine
+          get() { git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$1"; test "$(git rev-parse FETCH_HEAD)" = "$1"; shift; git checkout -q FETCH_HEAD -- "$@"; }
+          get "$LOT_SHA" scripts/land_bulk.py data/lot_src.json; get "$LOTXY" scripts/lotxy.py; get "$PROBE" scripts/master_bld.py scripts/bld_probe.py data/master_src.json
+          for i in 1 2 3 4 5; do rm -rf .git && break; sleep 2; done; test ! -e .git
+      - id: c
+        uses: actions/cache/restore@v4
+        with: { path: src, key: 'bld-20261209-${{ matrix.sido }}' }
+      - if: steps.c.outputs.cache-hit != 'true'
+        run: python engine/scripts/master_bld.py fetch engine/data/master_src.json ${{ matrix.sido }} src
+      - uses: actions/cache/restore@v4
+        with: { path: tsrc, key: title-202611-v1, fail-on-cache-miss: true }
+      - name: ① 새 줄에서 한꺼번에 빈 칸
+        if: '!cancelled()'
+        run: python engine/scripts/bld_probe.py fields src tsrc/title.zip 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | cut -d: -f1 | cut -c1-60; exit 1; }
+      - name: ③ 모양 밖 점의 까닭
+        if: "!cancelled() && matrix.sido == '41'"
+        run: python engine/scripts/bld_probe.py spot src 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | cut -d: -f1 | cut -c1-60; exit 1; }
+      - if: '!cancelled()'
+        run: rm -rf src
+      - uses: actions/download-artifact@v4
+        if: '!cancelled()'
+        with: { name: 'bld-${{ matrix.sido }}', path: bld, run-id: '${{ env.BLD_RUN }}', github-token: '${{ github.token }}' }
+      - name: 공개 자료와 지적도
+        if: '!cancelled()'
+        run: |
+          set -euo pipefail; tar xf bld/out.tar -C bld; rm bld/out.tar; source bld_probe/lib.sh
+          calc 188483315bd6b06b0e5420d3149560579082f277 assets/bjd-code.json
+          _part pub https://github.com/chrisjangdaejang-ux/jangdaejang-data.git $PUB_SHA
+          git -C pub ls-tree -r $PUB_SHA -- data/pmap data/villa data/comm data/price data/rent data/offi | awk -F'\t' '$2 ~ /^data\/(pmap(\/[a-z])?|villa|comm|price(\/old)?|rent(\/[ovd])?|offi)\/${{ matrix.sido }}[0-9]+\.json$/' > ls.txt; test -s ls.txt
+          awk '{print $3}' ls.txt | sort -u | git -C pub -c fetch.negotiationAlgorithm=noop fetch -q origin --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin
+          cut -f2 ls.txt | git -C pub checkout -q $PUB_SHA --pathspec-from-file=-
+          python engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.sido }} srcl
+      - name: ② 지적도에 없는 거래 지번
+        if: '!cancelled()'
+        run: python engine/scripts/bld_probe.py lots bld/out pub/data calc/assets/bjd-code.json "$(ls srcl/*.zip)" tsrc/title.zip ${{ matrix.sido }} 2> e.txt | tee -a "$GITHUB_STEP_SUMMARY"; test "${PIPESTATUS[0]}" = 0 || { tail -1 e.txt | cut -d: -f1 | cut -c1-60; exit 1; }
