@@ -10,13 +10,13 @@ git -C pub checkout -q $PUB --pathspec-from-file=- < pub.names; rm -f pub.oid pu
 export PARCEL="$(ls srcl/*.zip)"; [ -s "$PARCEL" ]
 python engine/scripts/lotxy.py audit "$BLD" pub/data calc/assets/bjd-code.json "$OUT" "$SGG"
 # 공개 파일이 없는 칸(종류 × 시군구)은 국토교통부 원자료로 '정말 없음'인지 확인 — 그 칸에 필요한 폴더만
-python engine/scripts/verify_scope.py need pub/data "${SGG:-$SIDO}" > need.txt; RAWSHA=2687ebb3727cb7f57d14399fa4b26a892a744c9b; mkdir -p timing/data
+python engine/scripts/verify_scope.py need pub/data "${SGG:-$SIDO}" calc/assets/bjd-code.json > need.txt; RAWSHA=2687ebb3727cb7f57d14399fa4b26a892a744c9b; mkdir -p timing/data
 if [ -s need.txt ] && [ -n "$(tr -d '[:space:]' < need.txt)" ]; then
   timing $RAWSHA; xargs git -C timing ls-tree -r $RAWSHA -- < need.txt > t.ls; awk '{print $3}' t.ls | sort -u > t.oid
   split -l 4000 t.oid t.oid.; for f in t.oid.*; do git -C timing -c fetch.negotiationAlgorithm=noop fetch -q origin --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin < $f; rm $f; done
   cut -f2 t.ls | git -C timing checkout -q $RAWSHA --pathspec-from-file=-; rm -f t.ls t.oid
 fi
-python engine/scripts/verify_scope.py pub/data "$OUT" "${SGG:-$SIDO}" timing/data      # 대상 수를 검사 코드와 따로 셈 — 안 봄이 있으면 공통 표가 실패
+python engine/scripts/verify_scope.py pub/data "$OUT" "${SGG:-$SIDO}" timing/data calc/assets/bjd-code.json      # 대상 수를 검사 코드와 따로 셈 — 안 봄이 있으면 공통 표가 실패
 python - "$OUT" <<'P'      # 어느 판으로 만든 결과인지 적음(구판과 신판을 섞지 않게)
 import json, sys
 d = json.load(open(sys.argv[1])); d.update(raw_sha='cf64d3384eba1247f4055e6593c29b6a64b92904', bld_run='53242539923', pub_sha='662dd25063a216c660f4b15e2e41fca10b0d6b2d', deal_sha='2687ebb3727cb7f57d14399fa4b26a892a744c9b', asof='2027-01-02'); json.dump(d, open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
