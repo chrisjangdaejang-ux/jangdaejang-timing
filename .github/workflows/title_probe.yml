@@ -3,6 +3,7 @@ name: 표제부 원본 확인 (시험 — 공개하지 않음)
 on:
   push:
     branches: [claude/master-title-run]
+    paths-ignore: ['audit/**', '.github/workflows/title_audit.yml']      # 원자료 세기만 고칠 때는 이 작업을 돌리지 않음
 permissions:
   contents: read
 concurrency:
