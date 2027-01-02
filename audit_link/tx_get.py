@@ -1,3 +1,4 @@
+import sys;sys.exit('운영 서버(/tx)를 시험으로 부르지 않음 — 2027-01-02 21:38 규칙. 공용 사본을 쓸 것')
 # 공개 거래 파일(지번이 공개된 종류, 2025~2026) 받기 — 색인의 md5 와 견주고, 하나라도 못 받으면 실패. 실행: tx_get.py 시도 폴더
 import sys,json,os,subprocess,hashlib
 sd,out=sys.argv[1:3];os.makedirs(out,exist_ok=True);P='https://chrisjangdaejang-ux.github.io/jangdaejang-data/data/';W='https://jipyebo-ai.chrisjangdaejang.workers.dev/tx/'
