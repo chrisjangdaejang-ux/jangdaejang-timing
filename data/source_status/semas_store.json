@@ -1,1 +1,1 @@
-{"k":"semas_store","status":"partial","reason":"20271 시군구 17/256 — 다음 실행에서 이어 받음","at":"2027-01-02T06:47","wf":"실거래 수집 및 사이트 갱신","run":"53185419544","every_h":6,"label":"소상공인 상가(상권)정보","screens":"상가·건물 탭 업종 구성","last_ok":"2026-11-25T01:29"}
+{"k":"semas_store","status":"failed","reason":"HTTPSConnectionPool(host='apis.data.go.kr', port=443): Max retries exceeded with url: /B553077/api/o","at":"2027-01-02T12:53","wf":"실거래 수집 및 사이트 갱신","run":"53191333605","every_h":6,"label":"소상공인 상가(상권)정보","screens":"상가·건물 탭 업종 구성","last_ok":"2026-11-25T01:29"}
