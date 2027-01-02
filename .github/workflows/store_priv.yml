@@ -27,11 +27,13 @@ jobs:
           B=jipyebo-private; P=bld/20261209/cf64d338
           case "$R2_ENDPOINT" in http*) E=$R2_ENDPOINT;; *) E=https://$R2_ENDPOINT;; esac
           E=$(python3 -c "import sys,urllib.parse as u;x=u.urlsplit(sys.argv[1]);print(f'{x.scheme}://{x.netloc}')" "$E"); echo "::add-mask::$E"; echo "::add-mask::${E#https://}"
-          s3() { aws --endpoint-url "$E" "$@" 2>err.txt || { echo "실패: $(grep -oE '\((AccessDenied|[A-Za-z0-9]+)\)' err.txt | head -1)"; return 1; }; }
+          why() { echo "실패($1): $(grep -oE '\([A-Za-z0-9]+\) when calling the [A-Za-z0-9]+' err.txt | head -1)" >&2; }
+          s3() { aws --endpoint-url "$E" "$@" 2>err.txt || { why "$2"; return 1; }; }
+          D=$(python3 -c "import sys,urllib.parse as u;print((u.urlsplit(sys.argv[1]).path.strip('/').split('/')[0]) or 'jipyebo-data')" "$R2_ENDPOINT")
           [ "$(ls in | wc -l)" -ge 16 ] || { echo "받은 묶음이 모자람"; exit 1; }
-          if aws --endpoint-url "$E" s3api head-bucket --bucket $B >/dev/null 2>&1; then echo "보관함 있음"; else s3 s3api create-bucket --bucket $B >/dev/null && echo "비공개 보관함을 새로 만듦"; fi
-          size() { aws --endpoint-url "$E" s3api list-objects-v2 --bucket "$1" --query 'sum(Contents[].Size)' --output text 2>/dev/null | awk '{s+=$1} END{printf "%.0f", s}'; }
-          U=$(size jipyebo-data); V=$(size $B); N=$(du -sb in | cut -f1)
+          if aws --endpoint-url "$E" s3api head-bucket --bucket $B >/dev/null 2>&1; then echo "보관함 있음"; else s3 s3api create-bucket --bucket $B >/dev/null; echo "비공개 보관함을 새로 만듦"; fi
+          size() { s3 s3 ls --recursive --summarize "s3://$1" | awk '/Total Size:/{print $3}'; }
+          U=$(size "$D"); V=$(size $B); N=$(du -sb in | cut -f1)
           python3 -c "import sys;u,v,n=(int(x or 0) for x in sys.argv[1:]);g=1e9;print(f'지금 공개 {u/g:.2f}GB · 비공개 {v/g:.2f}GB · 올릴 것 {n/g:.2f}GB');assert u>0,'공개 보관함 크기를 못 셈';assert u+v+n<9.0*g,'무료 한도에 가까워 올리지 않음'" "$U" "$V" "$N"
           c=$(curl -s -o /dev/null -w '%{http_code}' "$E/$B?list-type=2"); echo "열쇠 없이 열어 보기: $c"; [ "$c" != 200 ]
           (cd in && find . -type f | sort | xargs sha256sum) > SHA256SUMS
