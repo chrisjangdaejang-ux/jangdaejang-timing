@@ -1,0 +1,74 @@
+name: 건물 자료를 고친 판으로 다시 만들어 화면까지 판정 (시험 — 공개하지 않음)
+# 여섯 시·도마다 한 기계 안에서: 원본 → 고친 판으로 만들기 → 점검 → 앞 판과 대조(모양 밖이던 점만 바뀌었는지) → 그 지역 화면을 숫자로 판정.
+# 만든 건물 자료·그림은 어디에도 올리지 않음(기계와 함께 사라짐). 기록에는 시·군·구 이름과 건수·시간만. 서비스·gh-pages·R2 는 바꾸지 않음. 공개 저장소라 실행 비용 0원.
+# 비밀값 PUBLISH_TOKEN 은 비공개 엔진에서 정한 두 판의 파일 둘을 받는 단계 하나에만 줌.
+on:
+  push:
+    branches: [claude/master-bld-run]
+    paths: ['bld_remake/**', '.github/workflows/bld_remake.yml']
+permissions: { contents: read, actions: read }
+concurrency: { group: bld-remake, cancel-in-progress: false }
+env:
+  BLD_RUN: '53242539923'      # 앞 판(cf64d338)의 결과 — 2027-01-07 낮까지. 없어지면 앞 판 코드로 원본에서 다시 만듦
+  OLD: cf64d3384eba1247f4055e6593c29b6a64b92904
+  NEW: 11f9facf7998a7ed21d9d7ee58663b008284d96a
+  CALC_SHA: 1d9805ce274a82e361806916df9d681fda11484c
+  PUB_SHA: 662dd25063a216c660f4b15e2e41fca10b0d6b2d
+jobs:
+  remake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        x:
+          - { sido: '50', sgg: '50110' }
+          - { sido: '28', sgg: '28720' }
+          - { sido: '47', sgg: '47760' }
+          - { sido: '52', sgg: '52210' }
+          - { sido: '11', sgg: '11680,11710,11200' }
+          - { sido: '41', sgg: '41390' }
+    name: 다시 만들고 판정 ${{ matrix.x.sido }}
+    steps:
+      - { uses: actions/setup-python@v5, with: { python-version: '3.12' } }
+      - { uses: actions/setup-node@v4, with: { node-version: 22 } }
+      - run: pip install -q pyshp pyproj
+      - name: 엔진 두 판(비공개 저장소, 정한 파일만)
+        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}' }
+        run: |
+          set -euo pipefail
+          for v in old new; do s=$OLD; if [ $v = new ]; then s=$NEW; fi; git init -q $v; git -C $v config gc.auto 0; git -C $v config maintenance.auto false
+          git -C $v -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$s"
+          test "$(git -C $v rev-parse FETCH_HEAD)" = "$s"; git -C $v checkout -q FETCH_HEAD -- scripts/master_bld.py data/master_src.json; for i in 1 2 3 4 5; do rm -rf $v/.git && break; sleep 2; done; test ! -e $v/.git; done
+      - id: c
+        uses: actions/cache/restore@v4
+        with: { path: src, key: 'bld-20261209-${{ matrix.x.sido }}' }
+      - name: 건물 원본(저장해 둔 것이 없을 때만 다시 받음 — 크기·지문 확인)
+        if: steps.c.outputs.cache-hit != 'true'
+        run: python new/scripts/master_bld.py fetch new/data/master_src.json ${{ matrix.x.sido }} src
+      - id: w
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: { name: 'bld-${{ matrix.x.sido }}', path: was, run-id: '${{ env.BLD_RUN }}', github-token: '${{ github.token }}' }
+      - name: 고친 판으로 만들고 점검, 앞 판과 대조(건수만)
+        run: |
+          set -euo pipefail
+          say() { "$@" > o.txt 2> e.txt || { tail -3 e.txt | sed -E 's/[0-9]+\.[0-9]{3,}|[0-9]{6,}/…/g'; exit 1; }; }      # 멈춘 까닭에 번호·좌표가 섞여도 기록에 남지 않게
+          say python new/scripts/master_bld.py build src b; grep '^\[점\]' o.txt
+          if [ -s was/out.tar ]; then tar xf was/out.tar -C was; rm was/out.tar; mv was/out a; else say python old/scripts/master_bld.py build src a; fi
+          say python new/scripts/master_bld.py same a b; grep '앞뒤 대조' o.txt; rm -rf a src was
+      - name: 화면 코드와 공개 자료(공개 저장소만)
+        run: |
+          set -euo pipefail
+          git init -q calc; git -C calc config gc.auto 0; git -C calc fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-calc.git "$CALC_SHA"; git -C calc checkout -q FETCH_HEAD; test "$(git -C calc rev-parse HEAD)" = "$CALC_SHA"
+          git init -q pub; git -C pub config gc.auto 0; git -C pub remote add origin https://github.com/chrisjangdaejang-ux/jangdaejang-data.git; git -C pub config remote.origin.promisor true; git -C pub config remote.origin.partialclonefilter blob:none
+          git -C pub fetch -q --depth 1 --filter=blob:none origin "$PUB_SHA"
+          git -C pub ls-tree -r "$PUB_SHA" -- data | awk -F'\t' '$2 ~ /^data\/[^\/]+\.json$/ || $2 ~ /^data\/(pmap|pmap\/[a-z]|bmap|comm|offi|villa|house|land|rent|rent\/[ov]|price)\/(index|s[0-9][0-9]|11680|47760|28720|50110|52210|41390|11710|11200)\.json$/' > ls.txt
+          awk '{print $3}' ls.txt | sort -u | git -C pub -c fetch.negotiationAlgorithm=noop fetch -q origin --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin
+          cut -f2 ls.txt | git -C pub checkout -q "$PUB_SHA" --pathspec-from-file=-; echo "공개 파일 $(wc -l < ls.txt)개"
+          mkdir -p /tmp/pw && cd /tmp/pw && npm install --ignore-scripts --no-save playwright@1.49.1 > /dev/null && npx playwright install --with-deps chromium > /dev/null
+      - name: 화면을 띄워 숫자로 판정(기록에는 지역 이름·건수·시간만)
+        env: { PLAYWRIGHT_PATH: /tmp/pw/node_modules/playwright, TAPS: '200', SGG: '${{ matrix.x.sgg }}' }
+        run: |
+          set -o pipefail
+          node calc/tools/allbld-screen-real.js b pub/data | tee -a "$GITHUB_STEP_SUMMARY"

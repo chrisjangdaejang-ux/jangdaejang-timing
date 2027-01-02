@@ -1,1 +1,1 @@
-{"sgg": ["11680", "47760", "28720", "50110"], "bld": true, "lot": true, "engine": "be4c0f7b1d4d19245de13aad2230dae0d1eb756c", "files": ["scripts/lotxy.py"]}
+{"sgg": ["11680", "47760", "28720", "50110"], "bld": true, "lot": true, "engine": "bf71b73adbb720245e3cfecaa750a6d7d71a467a", "files": ["scripts/lotxy.py", "scripts/verify_scope.py"]}

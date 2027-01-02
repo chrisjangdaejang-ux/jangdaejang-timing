@@ -11,12 +11,12 @@ permissions: { contents: read, actions: read }
 env:
   BLD_RUN: '53242539923'      # 전국 건물 기본 자료(#603) 실행 — 결과는 2027-01-07 낮까지
   LOT_SHA: c1cbaf1913944be8758e9ab7eca1a03f8d24ad12      # 토지 담당의 지적도 도구
-  TABLE_SHA: be4c0f7b1d4d19245de13aad2230dae0d1eb756c
+  TABLE_SHA: bf71b73adbb720245e3cfecaa750a6d7d71a467a
 jobs:
   pick:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs: { m: '${{ steps.p.outputs.m }}', n: '${{ steps.p.outputs.n }}', r: '${{ steps.p.outputs.r }}' }
+    outputs: { m: '${{ steps.p.outputs.m }}', n: '${{ steps.p.outputs.n }}', r: '${{ steps.p.outputs.r }}', t: '${{ steps.p.outputs.t }}' }
     steps:
       - &src
         uses: actions/checkout@v4
@@ -32,15 +32,40 @@ jobs:
           for p in parts:
               c = json.load(open(f'verify/{p}.json')); g = c.get('sgg') or []
               assert re.fullmatch('[0-9a-f]{40}', c['engine']) and all(re.fullmatch(r'(scripts|data)/[\w./-]+', x) and '..' not in x for x in c['files'])
-              for s in sorted({x[:2] for x in g}) or ALL: m.append({'part': p, 'sido': s, 'sgg': ','.join(x for x in g if x[:2] == s), 'bld': bool(c.get('bld')), 'lot': bool(c.get('lot')), 'engine': c['engine'], 'files': ' '.join(c['files'])})
+              for s in sorted({x[:2] for x in g}) or ALL: m.append({'part': p, 'sido': s, 'sgg': ','.join(x for x in g if x[:2] == s), 'bld': bool(c.get('bld')), 'lot': bool(c.get('lot')), 'src': bool(c.get('src')), 'title': bool(c.get('title')), 'engine': c['engine'], 'files': ' '.join(c['files'])})
           print('m=' + json.dumps(m)); print(f'n={len(m)}'); R = []
+          T = [x for x in m if x['title']]; print('t=' + (T[0]['engine'] if T else ''))      # 표제부가 필요한 몫이 있을 때만 받음(그 몫이 정한 엔진 판)
           if 'verify/R.json' in sys.argv[1].split():
               c = json.load(open('verify/R.json')); assert all(re.fullmatch('[0-9a-f]{40}', c[k]) for k in ('old', 'new')); R = [{'sido': x, 'old': c['old'], 'new': c['new']} for x in c['sido'] if x in ALL]
           print('r=' + json.dumps(R))
           P
-  run:
+  title:      # 건축물대장 표제부(전국 한 파일): 한 번만 받아 이 가지의 저장소에 두고 몫마다 꺼내 씀. 공개 자료이고 비밀값을 쓰지 않음
     needs: pick
-    if: needs.pick.outputs.n != '0'
+    if: needs.pick.outputs.t != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - id: c
+        uses: actions/cache/restore@v4
+        with: { path: tsrc, key: title-202611-v1, lookup-only: true }
+      - if: steps.c.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: 받기 도구(비공개 저장소, 정한 판의 정한 파일만)
+        if: steps.c.outputs.cache-hit != 'true'
+        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}', SHA: '${{ needs.pick.outputs.t }}' }
+        run: |
+          git init -q engine && git -C engine config gc.auto 0 && git -C engine config maintenance.auto false && cd engine
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$SHA" && git checkout -q FETCH_HEAD -- scripts/master_bld.py scripts/master_title.py data/title_src.json
+          for i in 1 2 3 4 5; do rm -rf .git && break; sleep 2; done; test ! -e .git
+      - { if: "steps.c.outputs.cache-hit != 'true'", run: 'pip install -q pyshp pyproj && python engine/scripts/master_title.py fetch engine/data/title_src.json tsrc && test -s tsrc/title.zip' }
+      - if: steps.c.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: tsrc, key: title-202611-v1 }
+  run:
+    needs: [pick, title]
+    if: "!cancelled() && needs.pick.outputs.n != '0' && needs.pick.result == 'success' && (needs.title.result == 'success' || needs.title.result == 'skipped')"
     runs-on: ubuntu-latest
     timeout-minutes: 240
     strategy: { fail-fast: false, max-parallel: 3, matrix: { x: '${{ fromJSON(needs.pick.outputs.m) }}' } }
@@ -69,6 +94,20 @@ jobs:
         run: python engine/scripts/land_bulk.py fetch engine/data/lot_src.json ${{ matrix.x.sido }} srcl
       - if: matrix.x.lot
         run: pip install -q pyshp pyproj
+      # 표제부·건물 원본(B 몫): 저장해 둔 것을 꺼내고, 건물 원본이 없으면 공개 자료에서 다시 받음(받는 도구가 크기·지문을 확인)
+      - if: matrix.x.title
+        uses: actions/cache/restore@v4
+        with: { path: tsrc, key: title-202611-v1, fail-on-cache-miss: true }
+      - id: src_c
+        if: matrix.x.src
+        uses: actions/cache/restore@v4
+        with: { path: src, key: 'bld-20261209-${{ matrix.x.sido }}' }
+      - if: matrix.x.src
+        run: |
+          set -euo pipefail
+          if [ "$HIT" != true ]; then pip install -q pyshp pyproj; python engine/scripts/master_bld.py fetch engine/data/master_src.json ${{ matrix.x.sido }} src; fi
+          mv src srcb; ls srcb/AL_D010_*.zip > /dev/null
+        env: { HIT: '${{ steps.src_c.outputs.cache-hit }}' }
       - name: 검사(비밀값 없이)
         env: { SIDO: '${{ matrix.x.sido }}', SGG: '${{ matrix.x.sgg }}', BLD: bld/out, OUT: 'res/${{ matrix.x.part }}_${{ matrix.x.sido }}.json', PART: '${{ matrix.x.part }}' }
         run: mkdir -p res && source verify/lib.sh && source "verify/$PART.sh"
