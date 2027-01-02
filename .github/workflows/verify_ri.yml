@@ -1,0 +1,54 @@
+name: 리 칸 전 기간 대조 (시험 — 공개하지 않음)
+# 엔진 #647. 비밀값은 비공개 엔진 저장소를 읽는 PUBLISH_TOKEN 하나, 그 단계에만. 국토부·운영 서버·R2 를 부르지 않음. 기록·아티팩트에는 시·군·구 코드와 건수만.
+# verify/ri.json {"parts": [0,1,…,7]} 을 고쳐 올리면 그 몫만 돈다. 끊긴 몫은 지난 아티팩트(ri-<몫>)에서 이어 돈다
+on:
+  push:
+    branches: [claude/master-bld-run]
+    paths: ['verify/ri.json']
+permissions: { contents: read, actions: read }
+concurrency: { group: verify-ri, cancel-in-progress: false }
+env: { OLD_SHA: 6bd738a03d032dc0db0e7e3ec4d98c91e27d2ea8, NEW_SHA: dcc88e72c5c23fb819df6368a6788ba7bab46ec7, CALC_SHA: 31784fa456cf2fc182104e537be1232137a81935, RAW_SHA: 000646210d321273ce228f96b7472dba857a2c03, N: '8' }
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: { p: '${{ steps.p.outputs.p }}' }
+    steps:
+      - &src
+        uses: actions/checkout@v4
+        with: { sparse-checkout: verify, fetch-depth: 1, persist-credentials: false }
+      - id: p
+        run: python3 -c "import json;p=json.load(open('verify/ri.json'))['parts'];assert p and len(set(p))==len(p) and all(type(x) is int and 0<=x<8 for x in p);print('p='+json.dumps(p))" >> "$GITHUB_OUTPUT"
+  cmp:
+    needs: pick
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy: { fail-fast: false, max-parallel: 4, matrix: { part: '${{ fromJSON(needs.pick.outputs.p) }}' } }
+    name: 리 대조 ${{ matrix.part }}
+    steps:
+      - *src
+      - { uses: actions/setup-python@v5, with: { python-version: '3.12' } }
+      - run: pip install -q requests
+      - name: 엔진 두 판(옛 것과 새 것의 scripts 만)
+        env: { PUBLISH_TOKEN: '${{ secrets.PUBLISH_TOKEN }}' }
+        run: |
+          W="$RUNNER_TEMP/ri"; mkdir -p "$W/old" "$W/new"; git init -q "$W/eng"
+          for x in "old $OLD_SHA" "new $NEW_SHA"; do set -- $x
+            git -C "$W/eng" -c gc.auto=0 -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-engine.git "$2"
+            test "$(git -C "$W/eng" rev-parse FETCH_HEAD)" = "$2"; git -C "$W/eng" archive FETCH_HEAD scripts | tar x -C "$W/$1"; done
+          rm -rf "$W/eng"
+      - name: 운영 화면 코드와 원자료(공개 저장소)
+        run: |
+          W="$RUNNER_TEMP/ri"; git init -q "$W/calc"; git -C "$W/calc" fetch -q --depth 1 https://github.com/chrisjangdaejang-ux/jangdaejang-calc.git "$CALC_SHA"; git -C "$W/calc" checkout -q FETCH_HEAD -- assets
+          git init -q "$W/timing"; cd "$W/timing"; git remote add origin https://github.com/chrisjangdaejang-ux/jangdaejang-timing.git; git config remote.origin.promisor true; git config remote.origin.partialclonefilter blob:none; git config gc.auto 0; git fetch -q --depth 1 --filter=blob:none origin "$RAW_SHA"
+      - name: 지난 결과 이어받기
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p "$RUNNER_TEMP/ri/out"
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ri-$NEW_SHA-${{ matrix.part }}&per_page=100" --jq '[.artifacts[]|select(.expired|not)|select(.workflow_run.head_branch=="claude/master-bld-run")]|sort_by(.created_at)|last|.id // empty')
+          if [ -n "$ID" ]; then gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > r.zip && python3 -m zipfile -e r.zip "$RUNNER_TEMP/ri/out"; fi; ls "$RUNNER_TEMP/ri/out" | wc -l
+      - name: 대조
+        run: RI_W="$RUNNER_TEMP/ri" python3 verify/RI.py "${{ matrix.part }}" "$N"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'ri-${{ env.NEW_SHA }}-${{ matrix.part }}', path: '${{ runner.temp }}/ri/out/*.json', retention-days: 30, if-no-files-found: warn }
